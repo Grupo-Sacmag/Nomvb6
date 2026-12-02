@@ -912,40 +912,38 @@ Dim Entrada As String * 32, abre, caso, Salida, numerillo As Integer, lincam As 
 Dim Slinimpte As Currency, Slincam As Currency, Sabono As Integer
 Dim porc_apli As Currency, p_vacacional As Currency, Detener As Integer, Detener1 As Integer
 Dim PrincIngr As Long, PrincDesc As Long, Color_gris As Long, Nu_mero As Double, M_aximo As Long
+
 Public subsidioParaElEmpleo As Currency
+
 Private ActualizandoNombre As Boolean
 Private FocoInicialSelector As Boolean
-
 Private RutaNominaSesion As String
 Private RutaCmpSesion As String
-
 Private NominaNuevaSesion As Boolean
 Private CmpNuevoSesion As Boolean
 
+Private mRegenerandoNomina As Boolean
 Private NominaArchivadaSesion As Boolean
 Private GuardadoFallidoSesion As Boolean
-
 Private CerrandoForm8 As Boolean
 Private RegresoModalDesdeVisor As Boolean
 Private GuardandoDuranteCierre As Boolean
-
 Private SesionTemporalRegistrada As Boolean
-
 Private CapturaActivaSesion As Boolean
-
 Private EditandoNominaGuardada As Boolean
-
 Private mSoloConsulta As Boolean
 Private mDetalleConsulta As String
-
+Private mDetalleExentoSep As Object
+Private mAnchosBaseNomina() As Long
+Private mAnchosBaseListos As Boolean
 Private CopiaCmpEdicion() As Byte
 Private HayCopiaCmpEdicion As Boolean
-
 Private FalloRestauracionNom As Boolean
 Private BloqueoPorPlazoEdicion As Boolean
 Private RutaEdicionPendienteVisor As String
-
 Private PreparandoEdicionDesdeVisor As Boolean
+Private mInicializandoForm8 As Boolean
+Private mActualizandoVistaPrevia As Boolean
 
 Private Sub Borrarblancos_Click(Index As Integer)
     Dim i As Integer
@@ -976,6 +974,7 @@ End Sub
 Private Sub cboTipoNominaEspecial_Click()
     RefrescarModoNomina
     ActualizarNombreEspecial
+    MostrarVistaPreviaNomina
 End Sub
 
 Private Sub cboTipoNominaEspecial_KeyPress(KeyAscii As Integer)
@@ -991,6 +990,8 @@ Private Sub cboTipoNominaEspecial_KeyPress(KeyAscii As Integer)
 End Sub
 
 Private Sub Form_Load()
+
+    mInicializandoForm8 = True
     g_TipoNominaActiva = tnOrdinaria
     N_ormal = 0
     InicializarColumnas tnOrdinaria
@@ -1069,6 +1070,9 @@ Manejo8:
     capnosal_Click 1
 
 sale8:
+    mInicializandoForm8 = False
+    MostrarVistaPreviaNomina
+
 End Sub
 
 Private Sub nomcap_ini_Click(Index As Integer)
@@ -1081,6 +1085,9 @@ Private Sub nomcap_ini_Click(Index As Integer)
     Dim tamArchivo As Long
     Dim registrosArchivo As Long
     Dim solicitarEdicion As Boolean
+    Dim detalleAlta As String
+    Dim generacionesPrevias As Long
+    Dim rutaCmpRegeneracion As String
 
     If CapturaActivaSesion Then
         MsgBox "Ya existe una nomina en captura." & vbCrLf & vbCrLf & "Para iniciar otra nomina, primero debe " & "salir de la captura actual." & vbCrLf & vbCrLf & "Puede guardar, salir sin guardar " & "o cancelar la salida.", vbExclamation, "Captura activa"
@@ -1133,6 +1140,10 @@ Private Sub nomcap_ini_Click(Index As Integer)
             If MsgBox("Existe un archivo vacio con este nombre:" & vbCrLf & Arch & vbCrLf & vbCrLf & "Normalmente es el resto de una captura que se cerro sin guardar." & vbCrLf & "No contiene datos. Desea eliminarlo e iniciar la captura?", vbYesNo + vbQuestion + vbDefaultButton2, "Archivo vacio") = vbNo Then
                 Exit Sub
             End If
+            If Not PuedeCrearNominaNueva(fullArchPath, detalleAlta) Then
+                MsgBox detalleAlta, vbExclamation, "Proteccion de nomina"
+                Exit Sub
+            End If
             Kill fullArchPath
         End If
     End If
@@ -1150,17 +1161,38 @@ Private Sub nomcap_ini_Click(Index As Integer)
             Exit Sub
         End If
 
-        registrosArchivo = tamArchivo \ Len(nomina)
+         registrosArchivo = tamArchivo \ Len(nomina)
+            
+        'La apertura determinara si corresponde EDICION o SOLO CONSULTA.
         AbrirNominaGuardadaParaEditar fullArchPath
-
+        Exit Sub
+    End If
+    '=========================================================
+    ' AUTORIZAR NUEVA NOMINA O REGENERACION
+    '=========================================================
+    
+    If Not PuedeCrearNominaNueva(fullArchPath, detalleAlta) Then
+        MsgBox detalleAlta, vbExclamation, "Proteccion de nomina"
         Exit Sub
     End If
     
+    generacionesPrevias = GeneracionesRegistradasFeCoNom(fullArchPath)
+    
+    If generacionesPrevias < 0 Then
+        MsgBox "No fue posible iniciar la captura.", vbExclamation, "Nomina"
+        Exit Sub
+    End If
+    If generacionesPrevias > 0 Then
+        rutaCmpRegeneracion = Left$(fullArchPath, Len(fullArchPath) - 4) & ".cmp"
+        If Len(Dir$(rutaCmpRegeneracion)) > 0 Then
+            MsgBox "Existe un complemento CMP asociado." & vbCrLf & "No es posible iniciar la captura.", vbExclamation, "Nomina"
+            Exit Sub
+        End If
+    End If
     If StrComp(CurDir$, Left$(rutaNominas, Len(rutaNominas) - 1), vbTextCompare) <> 0 Then
         MsgBox "El directorio de trabajo no coincide " & "con el directorio seleccionado." & vbCrLf & vbCrLf & "Directorio activo: " & CurDir$ & vbCrLf & "Directorio seleccionado: " & rutaNominas & vbCrLf & vbCrLf & "No se iniciara la captura para evitar " & "crear archivos en una ubicacion incorrecta.", vbExclamation, "Verificar directorio"
         Exit Sub
     End If
-    
     If Option1.Value = True And Option4.Value = True Then
         Dim primeraQna As String
         Dim faltaPrimera As Boolean
@@ -1207,9 +1239,10 @@ Private Sub nomcap_ini_Click(Index As Integer)
     
     RutaNominaSesion = fullArchPath
     RutaCmpSesion = Left$(fullArchPath, Len(fullArchPath) - 4) & ".cmp"
-    
+
     NominaNuevaSesion = (Len(Dir$(RutaNominaSesion)) = 0)
     CmpNuevoSesion = (Len(Dir$(RutaCmpSesion)) = 0)
+    mRegenerandoNomina = (NominaNuevaSesion And generacionesPrevias > 0)
     
     SesionTemporalRegistrada = True
     CapturaActivaSesion = True
@@ -1629,45 +1662,63 @@ Private Sub CapInrt_Click()
 End Sub
 
 Private Sub capturaGeneral_Click()
-    generarNominaGeneral
+    MsgBox "Utilice la opcion Iniciar captura." & vbCrLf & vbCrLf & "Esta modalidad se encuentra pendiente de integracion con el control de fechas.", vbInformation, "Control de nomina"
 End Sub
-
 Private Sub CFDI2_Click()
 
     Dim nombreNomina As String
-    On Error GoTo ErrorCFDI
-        
-    If Not AutorizarCambioNominaForm8() Then
-        MsgBox "No se permite iniciar el CFDI desde una nomina con el plazo vencido o abierta en solo consulta.", vbExclamation, "CFDI"
-        Exit Sub
+    Dim detalle As String
 
+    On Error GoTo ErrorCFDI
+
+    If Not AutorizarCambioNominaForm8() Then
+        MsgBox "No se permite generar las plantillas desde una nomina vencida o abierta en solo consulta.", vbExclamation, "CFDI"
+        Exit Sub
     End If
 
+    If Not NominaArchivadaSesion Or GuardadoFallidoSesion Then
+        MsgBox "Primero debe archivar correctamente la nomina." & vbCrLf & vbCrLf & "Esto permite registrar su sello de creacion.", vbInformation, "CFDI"
+        Exit Sub
+    End If
+
+    If Len(Trim$(RutaNominaSesion)) = 0 Then
+        Err.Raise vbObjectError + 5221, "Form8.CFDI2_Click", "No hay una nomina activa."
+    End If
+
+    '=====================================================
+    ' VALIDAR SELLO DE CREACION
+    '=====================================================
+
+    If Not PuedeModificarNomina5Dias(RutaNominaSesion, detalle) Then
+        MsgBox detalle, vbExclamation, "CFDI"
+        Exit Sub
+    End If
+
+    '=====================================================
+    ' RECUPERAR CONTEXTO HISTORICO
+    '=====================================================
+
     OrigenCFDI = 0
+
     g_QuincenaCFDI2026 = 0
     g_FechaPagoCFDI2026 = ""
 
-    If Len(Trim$(RutaNominaSesion)) = 0 Then
-    Err.Raise vbObjectError + 5221, "Form8.CFDI2_Click", "No hay una nomina activa para generar CFDI."
-    End If
-    
     g_RutaNominaCFDI2026 = RutaNominaSesion
-    
+
     nombreNomina = NombreBaseNomina(RutaNominaSesion)
 
     If EsNominaNormal(RutaNominaSesion) Then
         g_QuincenaCFDI2026 = CInt(mID$(nombreNomina, 4, 1))
-        g_FechaPagoCFDI2026 = FechaCFDI_PagoOrdinariaLegacy(RutaNominaSesion)
-    Else
-        g_QuincenaCFDI2026 = 0
-        g_FechaPagoCFDI2026 = FechaCFDI_FormatoDMY(FechaCFDI_InterpretarDMY(CStr(MiFecha)))
+
     End If
 
-    NOMCF2.Show
-    Exit Sub
+    g_FechaPagoCFDI2026 = ObtenerFechaPagoFeCoNom(RutaNominaSesion)
+    MiFecha = g_FechaPagoCFDI2026
+    NOMCF2.Show vbModal
 
+    Exit Sub
 ErrorCFDI:
-    MsgBox "No fue posible preparar el CFDI." & vbCrLf & "Error " & CStr(Err.Number) & ": " & Err.Description, vbCritical, "CFDI"
+    MsgBox "No fue posible preparar las plantillas CFDI." & vbCrLf & "Error " & Err.Number & ": " & Err.Description, vbCritical, "CFDI"
 End Sub
 
 Private Sub cheajte_Click(Index As Integer)
@@ -1809,8 +1860,11 @@ ErrHandler:
 End Sub
 
 Private Sub Form_Resize()
+    If Me.WindowState = vbMinimized Then Exit Sub
     ConNom1.Height = Form8.Height * 0.645
     ConNom1.Width = Form8.Width * 0.975
+    AjustarAnchosColumnasNomina
+
 End Sub
 
 Private Sub Form_QueryUnload(Cancel As Integer, UnloadMode As Integer)
@@ -3770,6 +3824,23 @@ Sub carganom()
             If C_LQ_INDEMN >= 0 Then PonCel li, C_LQ_INDEMN, nomina.hs_tri
             If C_LQ_BONO >= 0 Then PonCel li, C_LQ_BONO, nomina.hsnor
             ingresos = nomina.sueldo + nomina.viaticos + nomina.pvac + nomina.aguin + nomina.hs_dbl + nomina.hs_nor + nomina.hs_tri + nomina.hsnor
+            
+            If DesgloseVisualSeparacion() Then
+                GuardarDetalleExentoSep li, nomina.hs_no, nomina.hs_db, (nomina.hs_tr <> 0)
+                ingresos = ingresos + nomina.hs_no + nomina.hs_db
+                
+                If nomina.aguin <> 0 Or nomina.hs_no > 0 Then
+                    ConNom1.TextMatrix(li, C_LQ_AGUI) = Format$(nomina.aguin, z1$)
+                Else
+                    ConNom1.TextMatrix(li, C_LQ_AGUI) = ""
+                End If
+            
+                If nomina.pvac <> 0 Or nomina.hs_db > 0 Then
+                    ConNom1.TextMatrix(li, C_LQ_PRIMAVAC) = Format$(nomina.pvac, z1$)
+                Else
+                    ConNom1.TextMatrix(li, C_LQ_PRIMAVAC) = ""
+                End If
+            End If
         Else
             PonCel li, C_LQ_SDOVAC, nomina.viaticos
             PonCel li, C_LQ_PRIMAVAC, nomina.pvac
@@ -3782,45 +3853,17 @@ Sub carganom()
         End If
     Else
 
-        '=====================================================
-        ' CARGA DE PERCEPCIONES
-        '
-        ' Nomina ordinaria y especiales no-separacion.
-        '=====================================================
-
         PonCel li, C_CONC4, nomina.hs_nor
 
         If N_ormal = 1 Then
-
-            '-------------------------------------------------
-            ' AGUINALDO ESPECIAL
-            '
-            ' El archivo NOM conserva:
-            '
-            ' nomina.aguin  = parte gravada
-            ' nomina.exentos = parte exenta
-            '
-            ' En captura se muestra el TOTAL.
-            '-------------------------------------------------
-
             If g_TipoNominaActiva = tnAguinaldo Then
                 PonCel li, C_CONC5, nomina.aguin
             Else
-                'Resto de especiales: comportamiento original.
                 PonCel li, C_CONC5, nomina.aguin
             End If
         Else
-            'Nomina ordinaria.
             PonCel li, C_CONC5, nomina.hs_dbl
-
         End If
-
-        '=========================================================
-        ' RECUPERAR PTU EN CAPTURA
-        '
-        ' Mostrar el importe TOTAL.
-        ' No cambiar el registro NOM almacenado.
-        '=========================================================
     
         If N_ormal = 1 Then
             If g_TipoNominaActiva = tnPTU Then
@@ -3893,6 +3936,123 @@ Sub carganom()
 
 End Sub
 
+Private Sub MostrarVistaPreviaNomina()
+
+    If mInicializandoForm8 Then Exit Sub
+    If mActualizandoVistaPrevia Then Exit Sub
+
+    'No reconstruir el grid si ya existe captura.
+    If CapturaActivaSesion Then Exit Sub
+
+    'No interferir con la apertura desde FormViewer.
+    If PreparandoEdicionDesdeVisor Then Exit Sub
+
+    On Error GoTo ErrorVistaPrevia
+
+    mActualizandoVistaPrevia = True
+
+    ConNom1.Redraw = False
+
+    'Preparar una cuadricula sin empleados.
+    ConNom1.Row = 0
+    ConNom1.col = 0
+    ConNom1.RowSel = 0
+    ConNom1.ColSel = 0
+
+    ConNom1.Clear
+    ConNom1.Rows = 2
+
+    limite = 0
+
+    '-------------------------------------------------
+    ' NOMINA NORMAL
+    '-------------------------------------------------
+
+    If Option1.Value = True Then
+
+        g_TipoNominaActiva = tnOrdinaria
+        g_EspecialHistorica = False
+
+        g_FormatoSeparacionNuevo = False
+        g_EsFiniquito = False
+
+        N_ormal = 0
+
+    '-------------------------------------------------
+    ' NOMINA ESPECIAL
+    '-------------------------------------------------
+
+    ElseIf Option2.Value = True Then
+
+        g_EspecialHistorica = False
+        g_FormatoSeparacionNuevo = False
+        g_EsFiniquito = False
+
+        N_ormal = 1
+
+        Select Case cboTipoNominaEspecial.ListIndex
+            Case 0
+                g_TipoNominaActiva = tnAguinaldo
+            Case 1
+                g_TipoNominaActiva = tnPTU
+            Case 2
+                g_TipoNominaActiva = tnBonoPremio
+            Case 3
+                g_TipoNominaActiva = tnLiquidacionFiniquito
+                g_FormatoSeparacionNuevo = True
+                g_EsFiniquito = True
+            Case 4
+                g_TipoNominaActiva = tnLiquidacionFiniquito
+                g_FormatoSeparacionNuevo = True
+                g_EsFiniquito = False
+            Case Else
+                'Todavia no se selecciona concepto.
+                'No mostrar encabezados de otro tipo.
+                GoTo SalidaVistaPrevia
+        End Select
+    Else
+        GoTo SalidaVistaPrevia
+    End If
+
+    '-------------------------------------------------
+    ' SOLO ESTRUCTURA VISUAL
+    '-------------------------------------------------
+
+    InicializarColumnas g_TipoNominaActiva
+
+    'Reutiliza los encabezados y anchos ya ajustados.
+    define
+
+    'No cargar empleados en la vista previa.
+    ConNom1.Rows = 2
+    ConNom1.Row = 0
+    ConNom1.col = 0
+
+SalidaVistaPrevia:
+
+    ConNom1.Redraw = True
+    mActualizandoVistaPrevia = False
+    Exit Sub
+
+ErrorVistaPrevia:
+
+    Dim numeroError As Long
+    Dim descripcionError As String
+
+    numeroError = Err.Number
+    descripcionError = Err.Description
+
+    On Error Resume Next
+
+    ConNom1.Redraw = True
+    mActualizandoVistaPrevia = False
+
+    On Error GoTo 0
+
+    MsgBox "No fue posible actualizar los encabezados." & vbCrLf & "Error " & CStr(numeroError) & ": " & descripcionError, vbExclamation, "Vista previa de nomina"
+
+End Sub
+
 Sub define()
     
     ConNom1.Cols = C_TOTCOLS
@@ -3901,9 +4061,12 @@ Sub define()
     ConNom1.Font.Bold = True
     ConNom1.Row = 0
 
+    ConNom1.WordWrap = True
+    ConNom1.RowHeight(0) = 720
+
     Encab C_NUM, "No.", 600
     Encab C_NOMBRE, "Nombre", 3500
-    Encab C_DIAS, "dias T.", 1200
+    Encab C_DIAS, "Días" & vbCrLf & "Trabajados", 1200
     Encab C_SUELDO, "Sueldo", 1200
     
     If g_EspecialHistorica Then
@@ -3911,15 +4074,30 @@ Sub define()
         Encab C_CONC5, "Aguinaldo", 1200
         Encab C_CONC6, "Ptu", 1200
         Encab C_CONC7, "Premio punt.", 1200
-        Encab C_CONC8, "P.Vacac.", 1200
+        Encab C_CONC8, "Prima" & vbCrLf & "Vacacional", 1450
+    
     ElseIf g_TipoNominaActiva = tnLiquidacionFiniquito Then
-        If C_LQ_SDOVAC >= 0 Then Encab C_LQ_SDOVAC, "Sdo.Vacaciones", 1450
-        If C_LQ_PRIMAVAC >= 0 Then Encab C_LQ_PRIMAVAC, "Prima Vacacional", 1450
-        If C_LQ_AGUI >= 0 Then Encab C_LQ_AGUI, "Aguinaldo", 1200
-        If C_LQ_ANTIG >= 0 Then Encab C_LQ_ANTIG, "Prima Antiguedad", 1450
-        If C_LQ_COMPENS >= 0 Then Encab C_LQ_COMPENS, "Compensaciones", 1450
-        If C_LQ_INDEMN >= 0 Then Encab C_LQ_INDEMN, "Indemnizacion", 1450
-        If C_LQ_BONO >= 0 Then Encab C_LQ_BONO, "Bono", 1200
+        If C_LQ_SDOVAC >= 0 Then
+            Encab C_LQ_SDOVAC, "Saldo" & vbCrLf & "Vacaciones", 1450
+        End If
+        If C_LQ_PRIMAVAC >= 0 Then
+            Encab C_LQ_PRIMAVAC, "Prima" & vbCrLf & "Vacacional", 1450
+        End If
+        If C_LQ_AGUI >= 0 Then
+            Encab C_LQ_AGUI, "Aguinaldo", 1200
+        End If
+        If C_LQ_ANTIG >= 0 Then
+            Encab C_LQ_ANTIG, "Prima de" & vbCrLf & "Antiguedad", 1450
+        End If
+        If C_LQ_COMPENS >= 0 Then
+            Encab C_LQ_COMPENS, "Compensaciones", 1250
+        End If
+        If C_LQ_INDEMN >= 0 Then
+            Encab C_LQ_INDEMN, "Indemnizacion", 1450
+        End If
+        If C_LQ_BONO >= 0 Then
+            Encab C_LQ_BONO, "Bono", 1200
+        End If
     Else
         Encab C_CONC4, "hs.Norm.", 1200
         If g_TipoNominaActiva = tnAguinaldo Or N_ormal <> 0 Then
@@ -3939,29 +4117,30 @@ Sub define()
         Else
             Encab C_CONC7, "O.F.", 1200
         End If
-        Encab C_CONC8, "P.Vacac.", 1200
+        Encab C_CONC8, "Prima" & vbCrLf & "Vacacional", 1450
     End If
 
     Encab C_OTRAS, "Otras", 1200
-    Encab C_EXENTA, "Perc.exenta.", 1200
-    Encab C_TOTING, "Tot.Ingr.", 1200
+    Encab C_EXENTA, "Percepcion" & vbCrLf & "Exenta", 1400
+    Encab C_TOTING, "Total de" & vbCrLf & "Ingresos", 1400
     Encab C_ISPT, "Ispt", 1200
     Encab C_SUBEMP, "Sub.P/Empl.", 1200
     Encab C_IMSS, "Imss", 1200
     Encab C_PRESTAMOS, "Prestamos", 1200
     Encab C_FONACOT, "Fonacot", 1200
-    Encab C_PENSION, "Pension Alimenticia", 1200
+    Encab C_PENSION, "Pension" & vbCrLf & "Alimenticia", 1450
     Encab C_INFONAVIT, "Infonavit", 1200
-    Encab C_TOTDED, "Tot.Deduc", 1200
+    Encab C_TOTDED, "Total de" & vbCrLf & "Deducciones", 1450
     Encab C_NETO, "Neto", 1200
 
     ConNom1.ColWidth(C_FLAG_ISR) = 0
     ConNom1.ColWidth(C_FLAG_IMSS) = 0
     ConNom1.ColWidth(C_FLAG_ESP) = 0
-
+    
     Encab C_BANAMEX, "Banamex", 2400
     ConfigurarColumnasVisiblesEspeciales
-
+    GuardarAnchosBaseNomina
+    AjustarAnchosColumnasNomina
 End Sub
 
 Private Sub ConfigurarColumnasVisiblesEspeciales()
@@ -4000,6 +4179,216 @@ Private Sub ConfigurarColumnasVisiblesEspeciales()
 
         Case Else
     End Select
+End Sub
+
+Private Sub GuardarAnchosBaseNomina()
+    Dim c As Long
+
+    mAnchosBaseListos = False
+    If ConNom1.Cols <= 0 Then Exit Sub
+    ReDim mAnchosBaseNomina(0 To ConNom1.Cols - 1)
+    For c = 0 To ConNom1.Cols - 1
+        mAnchosBaseNomina(c) = ConNom1.ColWidth(c)
+    Next c
+    mAnchosBaseListos = True
+End Sub
+
+Private Sub AjustarColumnasSeparacionEnPantalla()
+    Dim c As Long
+    Dim anchoDisponible As Long
+    Dim anchoTotal As Long
+    Dim anchoOcupado As Long
+    Dim anchoColumna As Long
+    Dim ultimaVisible As Long
+
+    Dim anchos() As Long
+    Dim proporcion As Double
+
+    If Not mAnchosBaseListos Then Exit Sub
+    If ConNom1.Cols <= 0 Then Exit Sub
+
+    anchoDisponible = ConNom1.Width - 600
+
+    If anchoDisponible <= 0 Then Exit Sub
+
+    ReDim anchos(0 To ConNom1.Cols - 1)
+
+    anchoTotal = 0
+    ultimaVisible = -1
+
+    For c = 0 To ConNom1.Cols - 1
+        If mAnchosBaseNomina(c) > 0 Then
+            Select Case c
+                Case C_NUM
+                    anchos(c) = 600
+                Case C_NOMBRE
+                    anchos(c) = 3300
+                Case C_DIAS
+                    anchos(c) = 1300
+                Case C_BANAMEX
+                    anchos(c) = 2100
+                Case C_LQ_SDOVAC, C_LQ_PRIMAVAC
+                    anchos(c) = 1380
+                Case C_LQ_COMPENS
+                    anchos(c) = 1950
+                Case C_LQ_ANTIG, C_LQ_INDEMN
+                    anchos(c) = 1450
+                Case C_PENSION
+                    anchos(c) = 1350
+                Case C_EXENTA, C_TOTING, C_TOTDED
+                    anchos(c) = 1300
+                Case Else
+                    anchos(c) = 1150
+            End Select
+            anchoTotal = anchoTotal + anchos(c)
+            ultimaVisible = c
+        End If
+    Next c
+
+    If anchoTotal <= 0 Then Exit Sub
+    proporcion = CDbl(anchoDisponible) / CDbl(anchoTotal)
+    anchoOcupado = 0
+    ConNom1.Redraw = False
+
+    For c = 0 To ConNom1.Cols - 1
+        If mAnchosBaseNomina(c) = 0 Then
+            ConNom1.ColWidth(c) = 0
+        Else
+            If c = ultimaVisible Then
+                anchoColumna = anchoDisponible - anchoOcupado
+            Else
+                anchoColumna = CLng(anchos(c) * proporcion)
+            End If
+
+            If anchoColumna < 100 Then
+                anchoColumna = 100
+            End If
+            
+            ConNom1.ColWidth(c) = anchoColumna
+            anchoOcupado = anchoOcupado + anchoColumna
+        End If
+    Next c
+    ConNom1.Redraw = True
+End Sub
+
+Private Sub AjustarAnchosColumnasNomina()
+
+    Dim c As Long
+    Dim anchoDisponible As Long
+    Dim anchoMinimo As Long
+    Dim anchoPreferido As Long
+    Dim anchoCalculado As Long
+
+    Dim totalMinimo As Long
+    Dim totalPreferido As Long
+    Dim totalAsignado As Long
+    Dim ultimaColumna As Long
+
+    Dim minimos() As Long
+    Dim preferidos() As Long
+
+    Dim titulo As String
+    Dim proporcion As Double
+    Dim partesTitulo() As String
+    Dim lineaTitulo As Long
+    Dim maxCaracteres As Long
+
+    
+    If Not mAnchosBaseListos Then Exit Sub
+    If ConNom1.Cols <= 0 Then Exit Sub
+
+    If EsSeparacionNueva() Then
+        AjustarColumnasSeparacionEnPantalla
+        Exit Sub
+    End If
+    
+    anchoDisponible = ConNom1.Width - 450
+
+    If anchoDisponible <= 0 Then Exit Sub
+
+    ReDim minimos(0 To ConNom1.Cols - 1)
+    ReDim preferidos(0 To ConNom1.Cols - 1)
+
+    totalMinimo = 0
+    totalPreferido = 0
+    ultimaColumna = -1
+
+    For c = 0 To ConNom1.Cols - 1
+        If mAnchosBaseNomina(c) > 0 Then
+            titulo = Trim$(ConNom1.TextMatrix(0, c))
+
+            anchoMinimo = 900
+            
+    anchoMinimo = 1400
+
+    Select Case c
+        Case C_NUM
+            anchoMinimo = 650
+        Case C_NOMBRE
+            anchoMinimo = 3200
+        Case C_DIAS
+            anchoMinimo = 1200
+        Case C_BANAMEX
+            anchoMinimo = 2500
+        Case Else
+            partesTitulo = Split(titulo, vbCrLf)
+            maxCaracteres = 0
+            For lineaTitulo = LBound(partesTitulo) To UBound(partesTitulo)
+                If Len(Trim$(partesTitulo(lineaTitulo))) > maxCaracteres Then
+                    maxCaracteres = Len(Trim$(partesTitulo(lineaTitulo)))
+                End If
+            Next lineaTitulo
+            anchoMinimo = maxCaracteres * 115 + 300
+            If anchoMinimo < 1400 Then
+                anchoMinimo = 1400
+            End If
+    End Select
+            anchoPreferido = mAnchosBaseNomina(c)
+            If anchoPreferido < anchoMinimo Then
+                anchoPreferido = anchoMinimo
+            End If
+            minimos(c) = anchoMinimo
+            preferidos(c) = anchoPreferido
+            totalMinimo = totalMinimo + anchoMinimo
+            totalPreferido = totalPreferido + anchoPreferido
+            ultimaColumna = c
+        End If
+    Next c
+
+    If totalPreferido = 0 Then Exit Sub
+    ConNom1.Redraw = False
+    totalAsignado = 0
+    For c = 0 To ConNom1.Cols - 1
+        If mAnchosBaseNomina(c) = 0 Then
+            ConNom1.ColWidth(c) = 0
+        Else
+            If anchoDisponible >= totalPreferido Then
+                proporcion = CDbl(preferidos(c)) / CDbl(totalPreferido)
+                anchoCalculado = preferidos(c) + CLng((anchoDisponible - totalPreferido) * proporcion)
+            ElseIf anchoDisponible >= totalMinimo Then
+                If totalPreferido > totalMinimo Then
+                    proporcion = CDbl(preferidos(c) - minimos(c)) / CDbl(totalPreferido - totalMinimo)
+                    anchoCalculado = minimos(c) + CLng((anchoDisponible - totalMinimo) * proporcion)
+                Else
+                    anchoCalculado = minimos(c)
+                End If
+            Else
+                anchoCalculado = minimos(c)
+            End If
+            If anchoCalculado < minimos(c) Then
+                anchoCalculado = minimos(c)
+            End If
+            If c = ultimaColumna And anchoDisponible >= totalMinimo Then
+                anchoCalculado = anchoDisponible - totalAsignado
+                If anchoCalculado < minimos(c) Then
+                    anchoCalculado = minimos(c)
+                End If
+            End If
+            ConNom1.ColWidth(c) = anchoCalculado
+            totalAsignado = totalAsignado + anchoCalculado
+        End If
+    Next c
+    ConNom1.Redraw = True
 End Sub
 
 Sub genenom(gg)
@@ -4132,6 +4521,8 @@ Private Sub LimpiaNomina()
 End Sub
 
 Private Sub GridANomina(ByVal f As Long)
+    Dim datosExentos As Variant
+    
     nomina.dias = CelCur(f, C_DIAS)
 
     If EsSeparacionNueva() Then
@@ -4194,6 +4585,13 @@ Private Sub GridANomina(ByVal f As Long)
     nomina.fonacot = CelCur(f, C_FONACOT)
     nomina.telefono = CelCur(f, C_PENSION)
     nomina.otraded = CelCur(f, C_INFONAVIT)
+    
+    If DesgloseVisualSeparacion() Then
+        datosExentos = DetalleExentoSep(f)
+        nomina.hs_no = CCur(datosExentos(0))
+        nomina.hs_db = CCur(datosExentos(1))
+        nomina.hs_tr = CCur(datosExentos(2))
+    End If
 
     If MarcaFormatoNomina() <> 0 Then
         nomina.hstri = MarcaFormatoNomina()
@@ -4221,6 +4619,8 @@ Private Sub archnom_Click(Index As Integer)
     Dim errNum As Long
     Dim errDesc As String
     Dim detalleEdicion As String
+    Dim fechaPagoSello As String
+    Dim fechaPagoValidada As Date
     Dim copiaNom() As Byte
     Dim copiaCmpActual() As Byte
     Dim restauracionNomOK As Boolean
@@ -4246,26 +4646,24 @@ Private Sub archnom_Click(Index As Integer)
             Exit Sub
         End If
     End If
-                
-                    
+    
     '====================================================
     ' VALIDAR PLAZO ANTES DE ESCRIBIR NOM O CMP
     '====================================================
     
     BloqueoPorPlazoEdicion = False
     
-    If EditandoNominaGuardada Then
+    If EditandoNominaGuardada Or NominaArchivadaSesion Or mRegenerandoNomina Then
         If Not PuedeModificarNomina5Dias(RutaNominaSesion, detalleEdicion) Then
-    
             BloqueoPorPlazoEdicion = True
             GuardadoFallidoSesion = True
-    
+            mDetalleConsulta = detalleEdicion
+            AplicarModoConsultaForm8
             MsgBox detalleEdicion, vbExclamation, "Edicion vencida"
-            
             Exit Sub
         End If
     End If
-        
+            
     '=========================================================
     ' VALIDAR AGUINALDO ANTES DE MODIFICAR EL ARCHIVO NOM
     '
@@ -4312,14 +4710,6 @@ Private Sub archnom_Click(Index As Integer)
             Exit Sub
         End If
     End If
-    
-    
-    '=========================================================
-    ' VALIDAR FINIQUITO NUEVO ANTES DE ESCRIBIR EL NOM
-    '
-    ' No modifica los valores capturados.
-    ' Si existe una inconsistencia, no guarda.
-    '=========================================================
 
     If g_TipoNominaActiva = tnLiquidacionFiniquito Then
         If g_EsFiniquito And EsSeparacionNueva() Then
@@ -4329,15 +4719,6 @@ Private Sub archnom_Click(Index As Integer)
             End If
         End If
     End If
-    
-    
-    
-    '=========================================================
-    ' VALIDAR LIQUIDACION NUEVA ANTES DE GUARDAR
-    '
-    ' No modificar importes de la captura.
-    ' No alterar otros tipos de nomina.
-    '=========================================================
 
     If g_TipoNominaActiva = tnLiquidacionFiniquito Then
         If Not g_EsFiniquito And EsSeparacionNueva() Then
@@ -4348,75 +4729,44 @@ Private Sub archnom_Click(Index As Integer)
         End If
     End If
 
-    
-    
-    '=========================================================
-    ' IDENTIFICAR FORMATO DE NOMINA
-    '=========================================================
-
     nuevaSeparacion = EsSeparacionNueva()
-
-    '=========================================================
-    ' VALIDAR CMP DE NOMINA NORMAL NUEVA
-    '
-    ' Aplica a:
-    '
-    ' PRIMERA QUINCENA
-    ' SEGUNDA QUINCENA
-    '
-    ' No modifica otras modalidades.
-    '
-    ' IMPORTANTE:
-    ' Esta validacion solamente verifica registros.
-    ' NO debe envolver el resto del guardado.
-    '=========================================================
-
+    
+    If Not EditandoNominaGuardada And NominaNuevaSesion And Not NominaArchivadaSesion Then
+        If Not PuedeCrearNominaNueva(RutaNominaSesion, detalleEdicion) Then
+            GuardadoFallidoSesion = True
+            MsgBox detalleEdicion, vbExclamation, "Proteccion de nomina"
+            Exit Sub
+        End If
+    
+        If EsNominaNormal(RutaNominaSesion) Then
+            fechaPagoSello = FechaCFDI_PagoOrdinariaLegacy(RutaNominaSesion)
+        Else
+            fechaPagoSello = Trim$(CStr(MiFecha))
+        End If
+    
+        'Validar antes de escribir el archivo NOM.
+        fechaPagoValidada = FechaCFDI_InterpretarDMY(fechaPagoSello)
+        fechaPagoSello = FechaCFDI_FormatoDMY(fechaPagoValidada)
+    End If
+        
     If g_TipoNominaActiva = tnOrdinaria And NominaNuevaSesion And Not EditandoNominaGuardada Then
-
-        '-----------------------------------------------------
-        ' 1. VALIDAR EMPLEADOS
-        '-----------------------------------------------------
-
         If Dm <= 0 Then
             Err.Raise vbObjectError + 7302, "archnom_Click", "No existen registros de personal para archivar esta nomina."
         End If
-
-        '-----------------------------------------------------
-        ' 2. CONSULTAR EL CMP ABIERTO
-        '
-        ' El archivo se encuentra abierto como #14.
-        ' Utilizar LOF(14).
-        '-----------------------------------------------------
 
         If LOF(14) <= 0 Then
             Err.Raise vbObjectError + 7304, "archnom_Click", "El complemento CMP se encuentra vacio." & vbCrLf & "No se archivara una nomina incompleta."
         End If
 
-        '-----------------------------------------------------
-        ' 3. VALIDAR LONGITUD DE REGISTROS
-        '-----------------------------------------------------
-
         If LOF(14) Mod Len(nom_com) <> 0 Then
             Err.Raise vbObjectError + 7303, "archnom_Click", "El complemento CMP contiene registros incompletos."
         End If
-
-        '-----------------------------------------------------
-        ' 4. VALIDAR CANTIDAD DE EMPLEADOS
-        '-----------------------------------------------------
 
         If (LOF(14) \ Len(nom_com)) < Dm Then
             Err.Raise vbObjectError + 7304, "archnom_Click", "El complemento CMP no contiene los registros necesarios."
         End If
     End If
-
-    '=========================================================
-    ' FIN DE LA VALIDACION
-    '
-    ' IMPORTANTE:
-    ' A PARTIR DE AQUI EL GUARDADO DEBE CONTINUAR
-    ' PARA AMBAS QUINCENAS Y TODAS LAS MODALIDADES.
-    '=========================================================
-
+    
     'Conservar una copia del NOM en memoria.
     Close #6
 
@@ -4436,9 +4786,6 @@ Private Sub archnom_Click(Index As Integer)
     colanti = ConNom1.col
     renati = ConNom1.Row
     
-    '====================================================
-    ' INICIALIZAR REGISTROS SOLO EN NOMINAS NUEVAS
-    '====================================================
     If Not EditandoNominaGuardada Then
         LimpiaNomina
     
@@ -4491,11 +4838,7 @@ Private Sub archnom_Click(Index As Integer)
         End If
     End If
     
-    If nuevaSeparacion And Not EditandoNominaGuardada Then
-        FechaCFDI_GuardarFicha RutaNominaSesion, CStr(MiFecha)
-    End If
-    
-    If EditandoNominaGuardada Or (g_TipoNominaActiva = tnOrdinaria And NominaNuevaSesion) Then
+    If EditandoNominaGuardada Or NominaNuevaSesion Then
         If EditandoNominaGuardada Then
             If Not HayCopiaCmpEdicion Then
                 Err.Raise vbObjectError + 3021, "archnom_Click", "No existe respaldo CMP en memoria."
@@ -4510,15 +4853,27 @@ Private Sub archnom_Click(Index As Integer)
     End If
 
     If Not EditandoNominaGuardada And NominaNuevaSesion And Not NominaArchivadaSesion Then
-        RegistrarPrimerGuardadoNomina RutaNominaSesion
+        RegistrarPrimerGuardadoNomina RutaNominaSesion, fechaPagoSello
     End If
     
     NominaArchivadaSesion = True
     GuardadoFallidoSesion = False
+    mRegenerandoNomina = False
 
     archiva_o = 0
-
-    MsgBox "Archivada con exito!", vbInformation, "Nomina"
+    
+    '=====================================================
+    ' MOSTRAR EL HISTORIAL DESPUES DEL GUARDADO
+    '=====================================================
+    
+    If PuedeModificarNomina5Dias(RutaNominaSesion, detalleEdicion) Then
+        MsgBox "Archivada con exito!" & vbCrLf & vbCrLf & detalleEdicion, vbInformation, "Nomina"
+    Else
+        BloqueoPorPlazoEdicion = True
+        mDetalleConsulta = detalleEdicion
+        AplicarModoConsultaForm8
+        MsgBox "La nomina fue archivada." & vbCrLf & vbCrLf & detalleEdicion, vbExclamation, "Nomina"
+    End If
     Exit Sub
 
 ErrorGuardar:
@@ -4747,6 +5102,9 @@ End Sub
 
 Private Sub Combo1_Change()
 
+    'No continuar si no hay un mes seleccionado.
+    If Combo1.ListIndex < 0 Then Exit Sub
+
     meselegido = Combo1.ListIndex + 1
     
     If Option3 = True Then
@@ -4766,7 +5124,7 @@ Private Sub Combo1_Change()
             End If
         End If
     End If
-
+    MostrarVistaPreviaNomina
 End Sub
 
 Private Sub Combo1_dblClick()
@@ -4846,15 +5204,13 @@ End Sub
 
 Private Sub ConNom1_KeyDown(KeyCode As Integer, Shift As Integer)
 
-    '=====================================================
-    ' PROTEGER FILA SUMAS
-    '
-    ' F2: No abrir el editor.
-    ' SUPR: No borrar importes.
-    '
-    ' Las flechas y Tab siguen funcionando.
-    '=====================================================
-
+    If Not CapturaActivaSesion Then
+        Select Case KeyCode
+            Case vbKeyDelete, vbKeyF2
+                KeyCode = 0
+                Exit Sub
+        End Select
+    End If
     If EsFilaSumasCaptura() Then
         Select Case KeyCode
             Case vbKeyDelete, vbKeyF2
@@ -4862,22 +5218,14 @@ Private Sub ConNom1_KeyDown(KeyCode As Integer, Shift As Integer)
                 Exit Sub
         End Select
     End If
-
-    '=====================================================
-    ' CONSERVAR PROTECCION DE SOLO CONSULTA
-    '=====================================================
-
+    
     If KeyCode = vbKeyDelete Or KeyCode = vbKeyF2 Then
         If Not AutorizarCambioNominaForm8() Then
             KeyCode = 0
             Exit Sub
         End If
     End If
-
-    '=====================================================
-    ' COMPORTAMIENTO ORIGINAL DEL GRID
-    '=====================================================
-
+    
     Select Case KeyCode
         Case vbKeyDelete
             If Not EsColumnaNumericaCaptura(ConNom1.col) Then
@@ -4912,17 +5260,11 @@ Private Sub ConNom1_KeyDown(KeyCode As Integer, Shift As Integer)
 End Sub
 
 Private Sub ConNom1_KeyPress(KeyAscii As Integer)
-
-    '=====================================================
-    ' IMPEDIR ESCRITURA DIRECTA EN LA FILA SUMAS
-    '
-    ' Si el usuario selecciona una celda de totales
-    ' y empieza a escribir un numero, letra o simbolo,
-    ' no se abrira Text2.
-    '
-    ' Enter se conserva para la navegacion.
-    '=====================================================
-
+    
+    If Not CapturaActivaSesion Then
+        KeyAscii = 0
+        Exit Sub
+    End If
     If EsFilaSumasCaptura() Then
         If KeyAscii <> vbKeyReturn Then
             KeyAscii = 0
@@ -4930,26 +5272,12 @@ Private Sub ConNom1_KeyPress(KeyAscii As Integer)
         Exit Sub
     End If
 
-    '=====================================================
-    ' IMPEDIR APERTURA DEL EDITOR EN SOLO CONSULTA
-
-    '
-    ' Conservar Enter para navegacion.
-    '=====================================================
-
     If KeyAscii <> vbKeyReturn Then
         If Not AutorizarCambioNominaForm8() Then
             KeyAscii = 0
             Exit Sub
         End If
     End If
-
-    '=========================================================
-    ' AGUINALDO - PROTEGER COLUMNAS NO CAPTURABLES
-    '
-    ' Impedir que escribir directamente sobre el grid
-    ' abra el editor de una percepcion no permitida.
-    '=========================================================
 
     If g_TipoNominaActiva = tnAguinaldo Or g_TipoNominaActiva = tnPTU Or g_TipoNominaActiva = tnBonoPremio Then
         If Not EsColumnaNumericaCaptura(ConNom1.col) And ConNom1.col <> C_BANAMEX Then
@@ -5553,7 +5881,6 @@ Private Sub Option1_GotFocus()
 
 End Sub
 
-
 Private Sub Option1_Click()
     N_ormal = 0
     Text3.Locked = False
@@ -5562,6 +5889,7 @@ Private Sub Option1_Click()
     cboTipoNominaEspecial.ListIndex = -1
 
     RefrescarModoNomina
+    MostrarVistaPreviaNomina
 End Sub
 
 Private Sub Option2_Click()
@@ -5584,6 +5912,7 @@ On Error GoTo ErrorManejador
 
         RefrescarModoNomina
     End If
+    MostrarVistaPreviaNomina
 Exit Sub
 ErrorManejador:
     MsgBox Err.Number & " " & Err.Description
@@ -5604,6 +5933,7 @@ Private Sub Option3_Click()
         Combo1.Visible = True
         Combo1.Locked = False
     End If
+    MostrarVistaPreviaNomina
 End Sub
 
 Private Sub Option4_Click()
@@ -5624,11 +5954,8 @@ Private Sub Option4_Click()
 
         Combo1.Visible = True
     End If
+    MostrarVistaPreviaNomina
 End Sub
-
-'=========================================================
-' NAVEGACION DEL TIPO DE NOMINA
-'=========================================================
 
 Private Sub Option1_KeyUp(KeyCode As Integer, Shift As Integer)
     If KeyCode = vbKeyReturn Or KeyCode = vbKeySpace Then
@@ -6105,13 +6432,19 @@ Private Sub CmdRestoreFilter_Click()
 End Sub
 
 Private Sub cboMesNominaEspecial_Click()
+
     If Option2.Value = True Then
-        ' Que MiFecha y meselegido sigan el mes elegido.
+
+        'Sin mes seleccionado no hay nada que sincronizar.
+        If cboMesNominaEspecial.ListIndex < 0 Then Exit Sub
+
+        'Mantener sincronizado el mes de la nomina.
         If cboMesNominaEspecial.ListIndex < Combo1.ListCount Then
             Combo1.ListIndex = cboMesNominaEspecial.ListIndex
         End If
         ActualizarNombreEspecial
     End If
+    MostrarVistaPreviaNomina
 End Sub
 
 Private Sub cboMesNominaEspecial_KeyPress(KeyAscii As Integer)
@@ -6661,6 +6994,7 @@ Private Sub ReiniciarEstadoSesion()
 
     NominaNuevaSesion = False
     CmpNuevoSesion = False
+    mRegenerandoNomina = False
 
     NominaArchivadaSesion = False
     GuardadoFallidoSesion = False
@@ -6672,7 +7006,6 @@ Private Sub ReiniciarEstadoSesion()
 
     BloquearSeleccionNomina False
     
-    'Liberar los respaldos mantenidos en memoria.
     Erase CopiaCmpEdicion
     
     HayCopiaCmpEdicion = False
@@ -6682,16 +7015,9 @@ Private Sub ReiniciarEstadoSesion()
     
     GuardandoDuranteCierre = False
 
-    '=====================================================
-    ' RESTABLECER ESTADO DE CONSULTA
-    '
-    ' Una nueva instancia de Form8 no debe heredar
-    ' permisos de la nomina anterior.
-    '=====================================================
-
     mSoloConsulta = False
     mDetalleConsulta = ""
-
+    Set mDetalleExentoSep = Nothing
 End Sub
 
 Private Sub FinalizarSalidaNomina()
@@ -6717,6 +7043,224 @@ Private Sub FinalizarSalidaNomina()
 
 End Sub
 
+
+Private Function DesgloseVisualSeparacion() As Boolean
+
+    If Not EsSeparacionNueva() Then Exit Function
+
+    DesgloseVisualSeparacion = _
+        (MarcaFormatoNomina() = CCur(MARCA_FINIQUITO_2027) Or _
+         MarcaFormatoNomina() = CCur(MARCA_LIQUIDACION_2027))
+
+End Function
+
+
+Private Function DetalleExentoSep(ByVal fila As Long) As Variant
+
+    Dim clave As String
+
+    clave = Trim$(ConNom1.TextMatrix(fila, C_NUM))
+
+    If Not mDetalleExentoSep Is Nothing Then
+        If mDetalleExentoSep.Exists(clave) Then
+            DetalleExentoSep = mDetalleExentoSep(clave)
+            Exit Function
+        End If
+    End If
+
+    DetalleExentoSep = Array(CCur(0), CCur(0), CCur(0))
+
+End Function
+
+Public Sub LeerDetalleExentoActivoCFDI(ByVal fila As Long, ByRef exAguinaldo As Currency, ByRef exPrimaVac As Currency)
+    Dim datos As Variant
+
+    exAguinaldo = 0
+    exPrimaVac = 0
+
+    If Not EsSeparacionNueva() Then Exit Sub
+
+    If fila < 1 Or fila >= ConNom1.Rows Then
+        Err.Raise vbObjectError + 5900, "Form8.LeerDetalleExentoActivoCFDI", "Fila de captura no valida."
+    End If
+
+    datos = DetalleExentoSep(fila)
+
+    exAguinaldo = CCur(datos(0))
+    exPrimaVac = CCur(datos(1))
+
+End Sub
+
+Private Sub GuardarDetalleExentoSep(ByVal fila As Long, ByVal exAguinaldo As Currency, ByVal exPrima As Currency, ByVal manual As Boolean)
+    Dim clave As String
+    Dim indicador As Currency
+
+    clave = Trim$(ConNom1.TextMatrix(fila, C_NUM))
+    If Len(clave) = 0 Then Exit Sub
+
+    If mDetalleExentoSep Is Nothing Then
+        Set mDetalleExentoSep = _
+            CreateObject("Scripting.Dictionary")
+    End If
+
+    If manual Then indicador = 1 Else indicador = 0
+
+    mDetalleExentoSep(clave) = _
+        Array(exAguinaldo, exPrima, indicador)
+
+End Sub
+
+
+Private Function MenorSep( _
+    ByVal a As Currency, _
+    ByVal b As Currency) As Currency
+
+    If a < b Then
+        MenorSep = a
+    Else
+        MenorSep = b
+    End If
+
+End Function
+
+
+Private Function TopeExentoSep( _
+    ByVal columna As Long, _
+    ByVal bruto As Currency) As Currency
+
+    Const UMA_REFERENCIA As Currency = 117.31@
+
+    If bruto <= 0 Then Exit Function
+
+    Select Case columna
+
+        Case C_LQ_AGUI
+            TopeExentoSep = _
+                MenorSep(bruto, UMA_REFERENCIA * 30)
+
+        Case C_LQ_PRIMAVAC
+            TopeExentoSep = _
+                MenorSep(bruto, UMA_REFERENCIA * 15)
+
+    End Select
+
+End Function
+
+Private Function CapturarExentoVisualSep(ByVal fila As Long, ByVal columna As Long, ByVal valor As Currency) As Boolean
+    Dim datos As Variant
+    Dim brutoA As Currency
+    Dim brutoP As Currency
+    Dim anteriorA As Currency
+    Dim anteriorP As Currency
+    Dim exentoA As Currency
+    Dim exentoP As Currency
+    Dim exentoOtros As Currency
+    Dim otrosDisponibles As Currency
+    Dim totalExento As Currency
+    Dim manual As Boolean
+    Dim anteriorCelda As Currency
+
+    CapturarExentoVisualSep = False
+
+    If IsNumeric(valcelant) Then
+        anteriorCelda = CCur(valcelant)
+    End If
+
+    If valor < 0 Then GoTo Rechazar
+
+    datos = DetalleExentoSep(fila)
+
+    anteriorA = CCur(datos(0))
+    anteriorP = CCur(datos(1))
+    manual = (CCur(datos(2)) <> 0)
+
+    brutoA = CelCur(fila, C_LQ_AGUI) + anteriorA
+    brutoP = CelCur(fila, C_LQ_PRIMAVAC) + anteriorP
+
+    Select Case columna
+        Case C_LQ_AGUI
+            brutoA = valor
+
+        Case C_LQ_PRIMAVAC
+            brutoP = valor
+
+        Case C_EXENTA
+            manual = True
+    End Select
+
+    If brutoA < 0 Or brutoP < 0 Then GoTo Rechazar
+
+    otrosDisponibles = 0
+
+    If C_LQ_ANTIG >= 0 Then
+        otrosDisponibles = otrosDisponibles + CelCur(fila, C_LQ_ANTIG)
+    End If
+
+    If C_LQ_INDEMN >= 0 Then
+        otrosDisponibles = otrosDisponibles + CelCur(fila, C_LQ_INDEMN)
+    End If
+
+    If manual Then
+
+        If columna = C_EXENTA Then
+            totalExento = valor
+        Else
+            totalExento = CelCur(fila, C_EXENTA)
+        End If
+
+        exentoA = MenorSep(brutoA, totalExento)
+        exentoP = MenorSep(brutoP, totalExento - exentoA)
+
+        exentoOtros = totalExento - exentoA - exentoP
+
+    Else
+
+        exentoOtros = CelCur(fila, C_EXENTA) - anteriorA - anteriorP
+
+        If exentoOtros < 0 Then GoTo Rechazar
+
+        exentoA = TopeExentoSep(C_LQ_AGUI, brutoA)
+        exentoP = TopeExentoSep(C_LQ_PRIMAVAC, brutoP)
+
+        totalExento = exentoOtros + exentoA + exentoP
+
+    End If
+
+    If exentoOtros < 0 Then GoTo Rechazar
+
+    If exentoOtros > otrosDisponibles Then
+        GoTo Rechazar
+    End If
+
+    If totalExento > brutoA + brutoP + otrosDisponibles Then
+        GoTo Rechazar
+    End If
+
+    If brutoA > 0 Then
+        ConNom1.TextMatrix(fila, C_LQ_AGUI) = Format$(brutoA - exentoA, z1$)
+    Else
+        ConNom1.TextMatrix(fila, C_LQ_AGUI) = ""
+    End If
+
+    If brutoP > 0 Then
+        ConNom1.TextMatrix(fila, C_LQ_PRIMAVAC) = Format$(brutoP - exentoP, z1$)
+    Else
+        ConNom1.TextMatrix(fila, C_LQ_PRIMAVAC) = ""
+    End If
+    
+    PonCel fila, C_EXENTA, totalExento
+
+    GuardarDetalleExentoSep fila, exentoA, exentoP, manual
+
+    CapturarExentoVisualSep = True
+    Exit Function
+
+Rechazar:
+    MsgBox "El importe no puede ser negativo ni superar las percepciones que respaldan el exento.", vbExclamation, "Percepcion exenta"
+    PonCel fila, columna, anteriorCelda
+
+End Function
+
 Private Sub checarSeparacionNueva()
     Dim fila As Long
     Dim valor As Currency
@@ -6735,9 +7279,28 @@ Private Sub checarSeparacionNueva()
 
     datoper
     If regtro <= 0 Then Exit Sub
-
+    
     fila = ConNom1.Row
     valor = CCur(dato_ent)
+
+    If DesgloseVisualSeparacion() Then
+        Select Case ruta
+            Case C_LQ_AGUI, C_LQ_PRIMAVAC, C_EXENTA
+                If Not CapturarExentoVisualSep(fila, ruta, valor) Then
+                    ConNom1.col = ruta
+                    Exit Sub
+                End If
+
+                li = fila
+                si_impto = Val(ConNom1.TextMatrix(fila, C_FLAG_ISR))
+                si_imss = Val(ConNom1.TextMatrix(fila, C_FLAG_IMSS))
+
+                sumah si_impto, si_imss
+
+                ConNom1.col = ruta
+                Exit Sub
+        End Select
+    End If
 
     Select Case ruta
         Case C_DIAS
@@ -7014,84 +7577,40 @@ Private Sub sumahSeparacionNueva(ByVal bloquearISR As Integer, ByVal bloquearIMS
     Dim gravado As Currency
     Dim deduccionFila As Currency
     Dim normalBruto As Currency
+    Dim datosExentos As Variant
 
     colAnterior = ConNom1.col
     bruto = 0
     deduccionFila = 0
     rgtro = Val(ConNom1.TextMatrix(li, C_NUM))
     If rgtro <= 0 Then Exit Sub
-
+    
     For columna = C_PERC_INI To C_PERC_FIN
         bruto = bruto + CelCur(li, columna)
     Next columna
-    
-    '=========================================================
-    ' VALIDACION DE PERCEPCION EXENTA
-    '
-    ' FINIQUITO NUEVO:
-    ' No borrar el importe exento al recalcular.
-    '
-    ' LIQUIDACION Y OTRAS RUTAS:
-    ' Conservar el comportamiento anterior.
-    '=========================================================
 
-    
-    '=========================================================
-    ' VALIDACION DEL EXENTO
-    '
-    ' LIQUIDACION NUEVA:
-    ' La exenta es parte de las percepciones brutas.
-    ' Nunca se suma como ingreso adicional.
-    '
-    ' Si el desglose es invalido, no borrar C_EXENTA.
-    '
-    ' FINIQUITO NUEVO:
-    ' Conservar la proteccion que ya implementamos.
-    '=========================================================
+    If DesgloseVisualSeparacion() Then
+        datosExentos = DetalleExentoSep(li)
+        bruto = bruto + CCur(datosExentos(0)) + CCur(datosExentos(1))
+    End If
 
     exentoFila = CelCur(li, C_EXENTA)
 
     If exentoFila < 0 Or exentoFila > bruto Then
         If g_EsFiniquito And EsSeparacionNueva() Then
-        
-            '---------------------------------------------
-            ' FINIQUITO - COMPORTAMIENTO YA CORREGIDO
-            '---------------------------------------------
-
             MsgBox "La percepcion exenta del finiquito no coincide con las percepciones capturadas." & vbCrLf & "Revise los importes antes de continuar.", vbExclamation, "Finiquito"
-
             ConNom1.col = colAnterior
             Exit Sub
-
         ElseIf Not g_EsFiniquito And EsSeparacionNueva() Then
-
-            '---------------------------------------------
-            ' LIQUIDACION NUEVA
-            '---------------------------------------------
-
             MsgBox "La percepcion exenta de la Liquidacion no coincide con las percepciones capturadas." & vbCrLf & "El importe exento no sera eliminado.", vbExclamation, "Liquidacion"
-
             ConNom1.col = colAnterior
             Exit Sub
         Else
-
-            '---------------------------------------------
-            ' COMPORTAMIENTO ORIGINAL
-            '---------------------------------------------
-
             MsgBox "Perc.exenta no puede exceder las percepciones.", vbExclamation
-
             exentoFila = 0
-            
             ConNom1.TextMatrix(li, C_EXENTA) = ""
         End If
     End If
-
-    '=========================================================
-    ' COMPROBAR EL LIMITE ESTRUCTURAL DE LIQUIDACION
-    '
-    ' No se esta calculando ninguna exencion fiscal.
-    '=========================================================
 
     If Not g_EsFiniquito And EsSeparacionNueva() Then
         If exentoFila > MaximoExentoLiquidacionNueva(li) Then
@@ -7134,8 +7653,14 @@ Private Sub sumahSeparacionNueva(ByVal bloquearISR As Integer, ByVal bloquearIMS
     If bloquearIMSS = 0 Then
         diaseg = CelCur(li, C_DIAS)
         p_vacacional = CelCur(li, C_LQ_PRIMAVAC)
+        If DesgloseVisualSeparacion() Then
+            datosExentos = DetalleExentoSep(li)
+            p_vacacional = p_vacacional + CCur(datosExentos(1))
+        End If
+
         integrado = personal.integrado
         seguro = 0
+
         imss integrado, seguro, diaseg
         PonCel li, C_IMSS, seguro
     End If
@@ -7197,36 +7722,17 @@ End Function
 
 Private Sub Text2_Change()
 
-    '=====================================================
-    ' NO REFLEJAR CAMBIOS SOBRE LA FILA SUMAS
-    '
-    ' La fila solamente puede actualizarse desde
-    ' los calculos originales de sumavert().
-    '=====================================================
-
+    If Not CapturaActivaSesion Then Exit Sub
+    
     If EsFilaSumasCaptura() Then
         Exit Sub
     End If
 
-    '=====================================================
-    ' IMPEDIR MODIFICACIONES DE CELDAS EN CONSULTA
-    '=====================================================
-
     If Not AutorizarCambioNominaForm8() Then
         Exit Sub
     End If
-
-    '=========================================================
-    ' VALIDACION DE CAMBIO EN TIEMPO REAL
-    '=========================================================
-
+    
     If ConNom1.Row <= 0 Then Exit Sub
-
-    '=========================================================
-    ' AGUINALDO - NO MODIFICAR COLUMNAS PROTEGIDAS
-    '
-    ' Se permite mantener la edicion bancaria existente.
-    '=========================================================
 
     If g_TipoNominaActiva = tnAguinaldo Or g_TipoNominaActiva = tnPTU Or g_TipoNominaActiva = tnBonoPremio Then
         If Not EsColumnaNumericaCaptura(ConNom1.col) And ConNom1.col <> C_BANAMEX Then
@@ -7234,13 +7740,7 @@ Private Sub Text2_Change()
         End If
     End If
 
-    '=========================================================
-    ' VALIDACION NUMERICA ORIGINAL
-    '=========================================================
-
     If EsColumnaNumericaCaptura(ConNom1.col) Then
-        'Permitir escribir el punto decimal antes
-        'de completar la cantidad.
         If Text2.Text <> "." Then
             If Not ImporteCapturaValido(Text2.Text) Then
                 Exit Sub
@@ -7334,11 +7834,16 @@ Public Sub AbrirNominaGuardadaParaEditar(ByVal rutaNom As String)
     AplicarTipoNomina rutaNom
 
     If g_EspecialHistorica Then
-        soloConsultaApertura = True
-        detalle = "Nomina de formato historico."
-    Else
-        soloConsultaApertura = Not PuedeModificarNomina5Dias(rutaNom, detalle)
+        AbrirViewerSoloConsulta rutaNom
+        Exit Sub
     End If
+    
+    If Not PuedeModificarNomina5Dias(rutaNom, detalle) Then
+        AbrirViewerSoloConsulta rutaNom
+        Exit Sub
+    End If
+    
+    soloConsultaApertura = False
 
 
     HayCopiaCmpEdicion = False
@@ -7559,7 +8064,7 @@ Public Sub AbrirNominaGuardadaParaEditar(ByVal rutaNom As String)
             MsgBox "Esta nomina se encuentra fuera del periodo permitido para modificaciones." & vbCrLf & vbCrLf & "Se ha abierto en modo SOLO CONSULTA.", vbInformation, "Nomina - Solo consulta"
         End If
     Else
-        MsgBox "Esta nomina se encuentra dentro del plazo de cinco dias habiles para realizar modificaciones." & vbCrLf & vbCrLf & "La EDICION esta permitida.", vbInformation, "Nomina - Edicion permitida"
+        MsgBox detalle & vbCrLf & vbCrLf & "La EDICION esta permitida.", vbInformation, "Nomina - Edicion permitida"
     End If
     Exit Sub
 
@@ -7599,6 +8104,7 @@ Private Sub Form_Activate()
     Dim i As Integer
     Dim entradaMes As String
     Dim encontrado As Boolean
+    Dim detalle As String
     
     If Len(RutaEdicionPendienteVisor) = 0 Then
         If FocoInicialSelector And _
@@ -7625,6 +8131,20 @@ Private Sub Form_Activate()
 
     nombreBase = Left$(nombreArchivo, Len(nombreArchivo) - 4)
     AplicarTipoNomina rutaNom
+    
+    If g_EspecialHistorica Then
+        AbrirViewerSoloConsulta rutaNom
+        PreparandoEdicionDesdeVisor = False
+        Me.Hide
+        Exit Sub
+    End If
+    
+    If Not PuedeModificarNomina5Dias(rutaNom, detalle) Then
+        AbrirViewerSoloConsulta rutaNom
+        PreparandoEdicionDesdeVisor = False
+        Me.Hide
+        Exit Sub
+    End If
 
     If g_EspecialHistorica Then
         Option2.Value = True
@@ -8039,8 +8559,9 @@ Private Function ValidarCapturaBono() As Boolean
 End Function
 
 Private Function MaximoExentoFiniquitoNuevo(ByVal fila As Long) As Currency
-
     Dim total As Currency
+    Dim datosExentos As Variant
+    
     total = 0
 
     If C_LQ_AGUI >= 0 Then
@@ -8055,12 +8576,17 @@ Private Function MaximoExentoFiniquitoNuevo(ByVal fila As Long) As Currency
     If C_LQ_INDEMN >= 0 Then
         total = total + CelCur(fila, C_LQ_INDEMN)
     End If
+    If DesgloseVisualSeparacion() Then
+        datosExentos = DetalleExentoSep(fila)
+        total = total + CCur(datosExentos(0)) + CCur(datosExentos(1))
+    End If
 
     MaximoExentoFiniquitoNuevo = total
+
 End Function
 
 Private Function ValidarCapturaFiniquitoNuevo() As Boolean
-
+    Dim datosExentos As Variant
     Dim fila As Long
     Dim columna As Long
     Dim empleado As String
@@ -8104,7 +8630,12 @@ Private Function ValidarCapturaFiniquitoNuevo() As Boolean
 
                 totalPercepciones = totalPercepciones + CelCur(fila, columna)
             Next columna
-            
+                    
+            If DesgloseVisualSeparacion() Then
+                datosExentos = DetalleExentoSep(fila)
+                totalPercepciones = totalPercepciones + CCur(datosExentos(0)) + CCur(datosExentos(1))
+            End If
+
             totalExento = CelCur(fila, C_EXENTA)
 
             If totalExento < 0 Or totalExento > totalPercepciones Then
@@ -8151,8 +8682,8 @@ Private Function ValidarCapturaFiniquitoNuevo() As Boolean
 End Function
 
 Private Function MaximoExentoLiquidacionNueva(ByVal fila As Long) As Currency
-
     Dim total As Currency
+    Dim datosExentos As Variant
 
     total = 0
 
@@ -8177,13 +8708,16 @@ Private Function MaximoExentoLiquidacionNueva(ByVal fila As Long) As Currency
     If C_LQ_INDEMN >= 0 Then
         total = total + CelCur(fila, C_LQ_INDEMN)
     End If
-
+    If DesgloseVisualSeparacion() Then
+        datosExentos = DetalleExentoSep(fila)
+        total = total + CCur(datosExentos(0)) + CCur(datosExentos(1))
+    End If
+    
     MaximoExentoLiquidacionNueva = total
-
 End Function
 
 Private Function ValidarCapturaLiquidacionNueva() As Boolean
-
+    Dim datosExentos As Variant
     Dim fila As Long
     Dim columna As Long
     Dim empleado As String
@@ -8229,6 +8763,11 @@ Private Function ValidarCapturaLiquidacionNueva() As Boolean
                 totalPercepciones = totalPercepciones + CelCur(fila, columna)
             Next columna
 
+            If DesgloseVisualSeparacion() Then
+                datosExentos = DetalleExentoSep(fila)
+                totalPercepciones = totalPercepciones + CCur(datosExentos(0)) + CCur(datosExentos(1))
+            End If
+
             totalExento = CelCur(fila, C_EXENTA)
 
             If totalExento < 0 Or totalExento > totalPercepciones Then
@@ -8273,10 +8812,10 @@ Private Function ValidarCapturaLiquidacionNueva() As Boolean
 End Function
 
 Private Sub AplicarModoConsultaForm8()
-
     If Not mSoloConsulta And Not BloqueoPorPlazoEdicion Then
         Exit Sub
     End If
+
     If mSoloConsulta Then
         Me.Caption = "Nomina - SOLO CONSULTA"
     Else
@@ -8284,44 +8823,100 @@ Private Sub AplicarModoConsultaForm8()
     End If
 
     archnom(2).Enabled = False
+
     nomcap_ini(1).Enabled = False
     capturaGeneral.Enabled = False
+
     funcionPegar.Enabled = False
     Importar.Enabled = False
+
     Borrar.Enabled = False
     edicionPersonalCaptura.Enabled = False
+
     capact(0).Enabled = False
-    capnomord(0).Enabled = False
+
     Text2.Enabled = False
     Text3.Enabled = False
-    ConNom1.Enabled = True
+
     CFDI2.Enabled = False
+
+    CapArch(2).Enabled = False
+    CapInrt.Enabled = False
+    
+    ConNom1.Enabled = True
+
+    EdiNomSel.Enabled = True
+    EdNomCopiar.Enabled = True
+
+    capnomord(0).Enabled = True
+    capnoalf(1).Enabled = True
+    capnomnum(2).Enabled = True
+    minToMax.Enabled = True
+
+    'Ordenar SI, eliminar NO.
+    nomordeli(3).Enabled = False
+
+    exportar(0).Enabled = True
+
+    'Permitir reportes de nomina.
+    capnoimp(0).Enabled = True
+
+    'Evitar ajustes de configuracion de impresion desde una consulta historica.
+    cheajte(4).Enabled = False
+
+    capnosal(1).Enabled = True
 
 End Sub
 
 Private Function AutorizarCambioNominaForm8() As Boolean
-
     Dim detalle As String
     AutorizarCambioNominaForm8 = False
-
+    If Not CapturaActivaSesion Then Exit Function
     If mSoloConsulta Then Exit Function
     If BloqueoPorPlazoEdicion Then Exit Function
-    If EditandoNominaGuardada Then
-        If Len(RutaNominaSesion) = 0 Then
+
+    '=====================================================
+    ' VALIDAR TODA NOMINA QUE YA HAYA SIDO ARCHIVADA
+    '=====================================================
+
+    If EditandoNominaGuardada Or NominaArchivadaSesion Or mRegenerandoNomina Then
+        If Len(Trim$(RutaNominaSesion)) = 0 Then
             Exit Function
         End If
-
         If Not PuedeModificarNomina5Dias(RutaNominaSesion, detalle) Then
             BloqueoPorPlazoEdicion = True
             mDetalleConsulta = detalle
             AplicarModoConsultaForm8
-
-            MsgBox "El plazo de edicion de esta nomina ha finalizado." & vbCrLf & vbCrLf & detalle & vbCrLf & vbCrLf & "Los cambios pendientes no podran guardarse." & vbCrLf & "Cierre la ventana y seleccione NO " & _
-                   "cuando se pregunte si desea guardar, para restaurar el CMP original.", vbExclamation, "Edicion vencida"
+            MsgBox "El plazo de edicion de esta nomina ha finalizado." & vbCrLf & vbCrLf & detalle & vbCrLf & vbCrLf & "Los cambios pendientes no podran guardarse." & vbCrLf & "Cierre la ventana y descarte los cambios pendientes.", vbExclamation, "Edicion vencida"
             Exit Function
         End If
     End If
     AutorizarCambioNominaForm8 = True
 End Function
 
+Private Sub AbrirViewerSoloConsulta(ByVal rutaNom As String)
+    Dim visor As FormViewer
+    Set visor = New FormViewer
+    Load visor
+    visor.MostrarSoloConsulta rutaNom, Me
+    Unload visor
+    Set visor = Nothing
 
+    If Not PreparandoEdicionDesdeVisor Then
+
+        Close #2
+        Close #8
+
+        Open "personal.dno" For Random As #2 Len = Len(personal)
+
+        Open "maestro.dno" For Random As #8 Len = Len(maestro)
+
+        Dm = LOF(2) \ Len(personal)
+        ddm = LOF(8) \ Len(maestro)
+
+        If Dm > 0 Then Get #2, 1, personal
+        If ddm > 0 Then Get #8, 1, maestro
+        
+        MostrarVistaPreviaNomina
+    End If
+End Sub

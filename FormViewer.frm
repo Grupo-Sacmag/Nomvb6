@@ -206,6 +206,7 @@ Public CargaCorrecta As Boolean
 
 Public SolicitudEdicionNomina As Boolean
 Private RetornoDesdeForm8 As Boolean
+Private mSoloConsultaForzada As Boolean
 
 Private Const FILA_INICIO_DATOS As Long = 1
 Private Const COL_BUSQUEDA As Long = 1
@@ -434,8 +435,7 @@ Public Sub LoadPayroll(ByVal fName As String)
 
     etapaCarga = "Abrir personal.dno"
 
-    Open rutaBase & "personal.dno" For Random As #2 _
-        Len = Len(personal)
+    Open rutaBase & "personal.dno" For Random Access Read As #2 Len = Len(personal)
 
     Dm = LOF(2) / Len(personal)
 
@@ -449,7 +449,6 @@ Public Sub LoadPayroll(ByVal fName As String)
     
     etapaCarga = "AplicarTipoNomina"
     AplicarTipoNomina Arch
-
     
     If g_TipoNominaActiva = tnOrdinaria And Not g_EspecialHistorica Then
         N_ormal = 0
@@ -464,7 +463,7 @@ Public Sub LoadPayroll(ByVal fName As String)
     Arch1 = rutaBase & Left$(nameOnly, Len(nameOnly) - 4) & ".cmp"
     etapaCarga = "Abrir archivo NOM"
 
-    Open Arch For Random As #6 Len = Len(nomina)
+    Open Arch For Random Access Read As #6 Len = Len(nomina)
 
     nm = LOF(6) / Len(nomina)
 
@@ -475,9 +474,9 @@ Public Sub LoadPayroll(ByVal fName As String)
     
     etapaCarga = "Abrir archivos auxiliares"
 
-    Open Arch1 For Random As #14 Len = Len(nom_com)
-    Open rutaBase & "bnxcla.dno" For Random As #12 Len = Len(Clbnx)
-    Open rutaBase & "maestro.dno" For Random As #8 Len = Len(maestro)
+    Open Arch1 For Random Access Read As #14 Len = Len(nom_com)
+    Open rutaBase & "bnxcla.dno" For Random Access Read As #12 Len = Len(Clbnx)
+    Open rutaBase & "maestro.dno" For Random Access Read As #8 Len = Len(maestro)
 
     totalCmp = LOF(14) / Len(nom_com)
     totalBnx = LOF(12) / Len(Clbnx)
@@ -785,9 +784,10 @@ Private Function IsNormalPayrollName(ByVal fName As String) As Boolean
     IsNormalPayrollName = False
 End Function
 Private Sub PonCel(ByVal f As Long, ByVal c As Long, ByVal v As Currency, Optional ByVal fmt As String = "")
+    If c = -1 Then Exit Sub
     If fmt = "" Then fmt = z1$
     If v <> 0 Then
-        ConNom1.TextMatrix(f, c) = Format(v, fmt)
+        ConNom1.TextMatrix(f, c) = Format$(v, fmt)
     Else
         ConNom1.TextMatrix(f, c) = ""
     End If
@@ -839,22 +839,32 @@ Sub carganom()
             PonCel liLocal, C_LQ_PRIMAVAC, nomina.pvac
             ingresosLocal = ingresosLocal + nomina.pvac
         End If
-   
+        
+        If EsSeparacionNueva() Then
+
+    If nomina.hstri = CCur(MARCA_FINIQUITO_2027) Or nomina.hstri = CCur(MARCA_LIQUIDACION_2027) Then
+        ingresosLocal = ingresosLocal + nomina.hs_no + nomina.hs_db
+        If C_LQ_AGUI >= 0 Then
+            If nomina.aguin <> 0 Or nomina.hs_no > 0 Then
+                ConNom1.TextMatrix(liLocal, C_LQ_AGUI) = Format$(nomina.aguin, z1$)
+            Else
+                ConNom1.TextMatrix(liLocal, C_LQ_AGUI) = ""
+            End If
+        End If
+
+        If C_LQ_PRIMAVAC >= 0 Then
+            If nomina.pvac <> 0 Or nomina.hs_db > 0 Then
+                ConNom1.TextMatrix(liLocal, C_LQ_PRIMAVAC) = Format$(nomina.pvac, z1$)
+            Else
+                ConNom1.TextMatrix(liLocal, C_LQ_PRIMAVAC) = ""
+            End If
+        End If
+    End If
+End If
     Else
-
-        '=====================================================
-        ' CARGA DE PERCEPCIONES DEL VIEWER
-        '
-        ' Nomina ordinaria y especiales no-separacion.
-        '=====================================================
-
         PonCel liLocal, C_CONC4, nomina.hs_nor
         ingresosLocal = ingresosLocal + nomina.hs_nor
-
-        '=====================================================
-        ' COLUMNA 5 - AGUINALDO
-        '=====================================================
-
+        
         If N_ormal = 1 Then
             If g_TipoNominaActiva = tnAguinaldo Then
                 PonCel liLocal, C_CONC5, nomina.aguin
@@ -1317,7 +1327,7 @@ CopySelError:
 End Sub
 
 Private Sub CmdExit_Click()
-    If RetornoDesdeForm8 Then
+    If RetornoDesdeForm8 Or mSoloConsultaForzada Then
         SolicitudEdicionNomina = False
         Me.Hide
     Else
@@ -1367,62 +1377,70 @@ Private Sub mnuCFDI_Click()
 
     Dim numeroError As Long
     Dim descripcionError As String
+
     Dim nombreNomina As String
+    Dim detalle As String
 
     On Error GoTo ErrorCFDI
-
+    
+    If mSoloConsultaForzada Then Exit Sub
+    
     If Not CargaCorrecta Then
         MsgBox "No hay una nomina cargada correctamente.", vbExclamation, "CFDI"
         Exit Sub
     End If
 
+    If g_EspecialHistorica Then
+        MsgBox "Esta nomina utiliza el formato historico." & vbCrLf & "Solo se permite su consulta.", vbInformation, "CFDI"
+        Exit Sub
+    End If
+
+    '=====================================================
+    ' VALIDAR EL PLAZO ANTES DE GENERAR PLANTILLAS
+    '=====================================================
+
+    If Not PuedeModificarNomina5Dias(Arch, detalle) Then
+        mnuCFDI.Visible = False
+        mnuCFDI.Enabled = False
+
+        MnuEditarNomina.Visible = False
+        MnuEditarNomina.Enabled = False
+
+        MsgBox detalle, vbExclamation, "CFDI"
+
+        Exit Sub
+    End If
+
     OrigenCFDI = 1
-    
-    'Usar la nomina realmente abierta en FormViewer.
+
     g_RutaNominaCFDI2026 = Arch
+
     g_FechaPagoCFDI2026 = ""
     g_QuincenaCFDI2026 = 0
 
     nombreNomina = NombreBaseNomina(Arch)
 
     If EsNominaNormal(Arch) Then
-
-        'Identificar primera o segunda quincena.
         g_QuincenaCFDI2026 = CInt(mID$(nombreNomina, 4, 1))
-
-        'Reconstruir la fecha programada segun el sistema VB6 original.
-        g_FechaPagoCFDI2026 = FechaCFDI_PagoOrdinariaLegacy(Arch)
-
-    ElseIf EsSeparacionNueva() Then
-
-        'Leer la fecha historica persistida.
-        g_FechaPagoCFDI2026 = FechaCFDI_LeerFicha(Arch)
-
-    Else
-
-        'No inventar fechas de nominas especiales antiguas que no almacenan una fecha.
-        Err.Raise vbObjectError + 5212, "FormViewer.mnuCFDI_Click", "La nomina especial archivada no dispone de una fecha historica verificable."
-
     End If
-
-    'Compatibilidad con funciones heredadas.
+    
+    g_FechaPagoCFDI2026 = ObtenerFechaPagoFeCoNom(Arch)
     MiFecha = g_FechaPagoCFDI2026
     UltimaFilaCFDI = limite
     AbrirArchivosParaCFDI
     NOMCF2.Show vbModal
-
     CerrarArchivosCFDI
-    Exit Sub
 
+    Exit Sub
+    
 ErrorCFDI:
     numeroError = Err.Number
     descripcionError = Err.Description
+    
     CerrarArchivosCFDI
-
-    MsgBox "Error al generar el CFDI." & vbCrLf & "Error " & CStr(numeroError) & ": " & descripcionError, vbCritical, "CFDI"
-
+    
+    MsgBox "Error al generar las plantillas CFDI." & vbCrLf & "Error " & CStr(numeroError) & ": " & descripcionError, vbCritical, "CFDI"
 End Sub
-
 
 Private Sub mnuCopiarSeleccion_Click()
     CmdCopySel_Click
@@ -1439,6 +1457,8 @@ Private Sub MnuEditarNomina_Click()
     Dim carpetaSeleccionada As String
 
     If Not CargaCorrecta Then Exit Sub
+    
+    If mSoloConsultaForzada Then Exit Sub
     
     If g_EspecialHistorica Then
         MsgBox "Esta nomina utiliza el formato historico." & vbCrLf & "Solo se permite su consulta.", vbInformation, "Nomina historica"
@@ -1921,6 +1941,7 @@ ErrorOrden:
 End Sub
 
 Private Sub Encab(ByVal c As Long, ByVal txt As String, ByVal ancho As Long)
+    If c = -1 Then Exit Sub
     ConNom1.col = c
     ConNom1.CellAlignment = 4
     ConNom1.ColWidth(c) = ancho
@@ -1931,19 +1952,42 @@ Private Sub ActualizarVisibilidadEdicionNomina()
     Dim detalle As String
     Dim puedeEditar As Boolean
 
-
     MnuEditarNomina.Visible = False
     MnuEditarNomina.Enabled = False
 
+    mnuCFDI.Visible = False
+    mnuCFDI.Enabled = False
+
+    mnuOrdenar.Enabled = CargaCorrecta
+    mnuExcel.Enabled = CargaCorrecta
+    mnuPortapapeles.Enabled = CargaCorrecta
+
+    CmdCopyAll.Enabled = CargaCorrecta
+    CmdCopySel.Enabled = CargaCorrecta
+
+    TxtBuscar.Enabled = CargaCorrecta
+    CmdLimpiarFiltro.Enabled = CargaCorrecta
+
+    CmdExit.Enabled = True
+    mnuImpresion.Visible = False
+    Me.Caption = "Visualizador de Nomina - SOLO CONSULTA"
+
     If Not CargaCorrecta Then Exit Sub
+    If mSoloConsultaForzada Then Exit Sub
     If g_EspecialHistorica Then Exit Sub
     If Len(Trim$(Arch)) = 0 Then Exit Sub
-    
+
     puedeEditar = PuedeModificarNomina5Dias(Arch, detalle)
-    
+
     MnuEditarNomina.Visible = puedeEditar
     MnuEditarNomina.Enabled = puedeEditar
 
+    mnuCFDI.Visible = puedeEditar
+    mnuCFDI.Enabled = puedeEditar
+
+    If puedeEditar Then
+        Me.Caption = "Visualizador de Nomina"
+    End If
 End Sub
 
 Public Sub HabilitarRetornoEdicionDesdeForm8()
@@ -1956,8 +2000,7 @@ Public Sub HabilitarRetornoEdicionDesdeForm8()
 End Sub
 
 Private Sub Form_QueryUnload(Cancel As Integer, UnloadMode As Integer)
-
-    If RetornoDesdeForm8 Then
+    If RetornoDesdeForm8 Or mSoloConsultaForzada Then
         If UnloadMode = vbFormControlMenu Then
             Cancel = 1
             SolicitudEdicionNomina = False
@@ -1965,7 +2008,6 @@ Private Sub Form_QueryUnload(Cancel As Integer, UnloadMode As Integer)
         End If
     End If
 End Sub
-
 
 Private Sub Form_Activate()
     'Actualizar visibilidad al regresar al visor.
@@ -2022,4 +2064,16 @@ Private Sub PrepararPeriodoCFDIAutomatico()
 
 End Sub
 
+Public Sub MostrarSoloConsulta(ByVal rutaNom As String, ByVal propietario As Form)
 
+    mSoloConsultaForzada = True
+    RetornoDesdeForm8 = False
+    SolicitudEdicionNomina = False
+
+    LoadPayroll rutaNom
+    
+    If Not CargaCorrecta Then Exit Sub
+    ActualizarVisibilidadEdicionNomina
+    Me.Show vbModal, propietario
+
+End Sub

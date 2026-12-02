@@ -1,1020 +1,594 @@
 Attribute VB_Name = "modEdicionNomina5Dias"
 Option Explicit
 
-'=========================================================
-' CONTROL DE EDICION DE NOMINAS GUARDADAS
-'
-' REGLAS:
-'
-' 1. El plazo inicia con el PRIMER GUARDADO.
-' 2. Se permiten 5 dias habiles posteriores.
-' 3. No se utilizan las fechas de NOM ni CMP.
-' 4. Una edicion NO reinicia el plazo.
-' 5. Una nomina sin registro NO puede editarse.
-' 6. Si se detecta vencimiento, el bloqueo persiste.
-'
-' IMPORTANTE:
-' Este control es local y utiliza el Registro de Windows.
-' Protege frente al cambio de fechas de NOM/CMP, pero
-' no sustituye una autorizacion desde servidor.
-'=========================================================
-
-Private Const DIAS_EDICION As Long = 5
-
-'=========================================================
-' CONTROL BINARIO DE FECHAS CONTABLES DE NOMINA
-'
-' Archivo:
-' C:\GconTA\FeCoNom.dno
-'
-' Este archivo almacenara:
-'
-' - Ruta completa del archivo NOM.
-' - Fecha del primer guardado.
-' - Fecha de la ultima revision.
-' - Fecha limite para editar.
-' - Estado de vencimiento.
-'
-' No utiliza DateCreated ni DateLastModified.
-'
-' IMPORTANTE:
-' Los registros nuevos se agregan al archivo.
-' Los registros existentes nunca reinician su fecha.
-'=========================================================
-
 Private Const RUTA_FECONOM As String = "C:\GconTA\FeCoNom.dno"
 
-Private Const FIRMA_FECONOM As String = "FECON001"
+Private Const FIRMA_V1 As String = "FECON001"
+Private Const FIRMA_NORMAL_V2 As String = "FECON002"
+Private Const FIRMA_ESPECIAL_V2 As String = "FECES002"
+
+Private Const FIRMA_NORMAL As String = "FECON003"
+Private Const FIRMA_ESPECIAL As String = "FECES003"
+
+Private Const DIAS_NORMAL As Long = 5
+Private Const DIAS_ESPECIAL As Long = 10
+
+'=========================================================
+' ESTRUCTURA BINARIA COMPATIBLE CON EL HISTORIAL ANTERIOR
+'=========================================================
 
 Private Type RegistroFeCoNom
+
     Firma As String * 8
     RutaNomina As String * 260
+
     fechaInicio As Long
     FechaUltimaRevision As Long
-    fechaLimite As Long
+    fechaAuxiliar As Long
+
     Vencido As Integer
+
+End Type
+
+'En formato V3:
+'FechaInicio = fecha y hora de esta generacion.
+'FechaUltimaRevision = fecha y hora de ultima validacion.
+'FechaAuxiliar = fecha de pago AAAAMMDD.
+'
+'Cada generacion ocupa un registro independiente.
+
+Private Type HistorialFeCoNom
+
+    cantidad As Long
+    Primera As Long
+    UltimaRevision As Long
+    posicion As Long
+
+    Vencido As Boolean
+    HayLegado As Boolean
+
 End Type
 
 '=========================================================
-' CONVERTIR FECHAS GUARDADAS EN FORMATO AAAA-MM-DD
+' REPRESENTACION INTERNA DE FECHA Y HORA
 '=========================================================
 
-Private Function LeerFechaControl(ByVal texto As String) As Date
+Private Function FechaBaseFeCoNom() As Date
+    FechaBaseFeCoNom = DateSerial(2020, 1, 1)
+End Function
 
-    Dim fechaTemporal As Date
+Private Function MarcaTiempoFeCoNom(ByVal momento As Date) As Long
+    MarcaTiempoFeCoNom = DateDiff("s", FechaBaseFeCoNom(), momento)
+    
+    If MarcaTiempoFeCoNom <= 0 Then
+        Err.Raise vbObjectError + 7200, "MarcaTiempoFeCoNom", "Fecha y hora fuera del rango admitido."
+    End If
+End Function
 
-    If Len(texto) <> 10 Then GoTo FechaInvalida
-    If mID$(texto, 5, 1) <> "-" Then GoTo FechaInvalida
-    If mID$(texto, 8, 1) <> "-" Then GoTo FechaInvalida
+Private Function FechaDesdeMarca(ByVal marca As Long) As Date
+    If marca <= 0 Then
+        Err.Raise vbObjectError + 7201, "FechaDesdeMarca", "Marca de tiempo invalida."
+    End If
+    FechaDesdeMarca = DateAdd("s", marca, FechaBaseFeCoNom())
+End Function
 
-    If Not IsNumeric(Left$(texto, 4)) Then
-        GoTo FechaInvalida
+Private Function FormatoMomento(ByVal marca As Long) As String
+    FormatoMomento = Format$(FechaDesdeMarca(marca), "dd/mm/yyyy hh:nn:ss")
+
+End Function
+
+'=========================================================
+' FECHA DE PAGO
+'
+' Independiente de la fecha de creacion.
+'=========================================================
+
+Private Function ClaveFechaFeCoNom(ByVal fecha As Date) As Long
+    ClaveFechaFeCoNom = CLng(Format$(fecha, "yyyymmdd"))
+End Function
+
+Private Function FechaDesdeClaveFeCoNom(ByVal clave As Long) As Date
+    Dim texto As String
+
+    texto = CStr(clave)
+    
+    If Len(texto) <> 8 Then
+        Err.Raise vbObjectError + 7202, "FechaDesdeClaveFeCoNom", "Fecha de control invalida."
+    End If
+    FechaDesdeClaveFeCoNom = FechaCFDI_InterpretarDMY(Right$(texto, 2) & "/" & mID$(texto, 5, 2) & "/" & Left$(texto, 4))
+End Function
+
+'=========================================================
+' IDENTIFICAR NOMINA POR SU RUTA COMPLETA
+'=========================================================
+
+Private Function NormalizarRutaFeCoNom(ByVal rutaNom As String) As String
+    Dim ruta As String
+    Dim fso As Object
+    ruta = Trim$(rutaNom)
+    If Len(ruta) < 5 Then GoTo RutaInvalida
+    If mID$(ruta, 2, 2) <> ":\" And Left$(ruta, 2) <> "\\" Then
+        GoTo RutaInvalida
+    End If
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    ruta = UCase$(fso.GetAbsolutePathName(ruta))
+    If Right$(ruta, 4) <> ".NOM" Then
+        GoTo RutaInvalida
+    End If
+    If Len(ruta) > 260 Then GoTo RutaInvalida
+    NormalizarRutaFeCoNom = ruta
+    Exit Function
+RutaInvalida:
+    Err.Raise vbObjectError + 7203, "NormalizarRutaFeCoNom", "La ruta de la nomina es invalida."
+End Function
+
+Private Function ExisteFeCoNom() As Boolean
+    ExisteFeCoNom = (Len(Dir$(RUTA_FECONOM, vbNormal Or vbHidden Or vbSystem Or vbReadOnly)) > 0)
+End Function
+
+Private Function EsRegistroNuevo(ByRef registro As RegistroFeCoNom) As Boolean
+    EsRegistroNuevo = (registro.Firma = FIRMA_NORMAL Or registro.Firma = FIRMA_ESPECIAL)
+End Function
+
+'=========================================================
+' VALIDAR ESTRUCTURA DE LOS REGISTROS
+'=========================================================
+
+Private Sub ValidarRegistroFeCoNom(ByRef registro As RegistroFeCoNom)
+
+    Dim ruta As String
+    Dim fechaInicio As Date
+    Dim fechaRevision As Date
+    Dim fechaAuxiliar As Date
+
+    ruta = Trim$(registro.RutaNomina)
+
+    If Len(ruta) = 0 Then GoTo RegistroInvalido
+    If Right$(ruta, 4) <> ".NOM" Then GoTo RegistroInvalido
+    If InStrRev(ruta, "\") = 0 Then GoTo RegistroInvalido
+    If registro.Vencido <> 0 And registro.Vencido <> 1 Then
+        GoTo RegistroInvalido
     End If
 
-    If Not IsNumeric(mID$(texto, 6, 2)) Then
-        GoTo FechaInvalida
+    Select Case registro.Firma
+        Case FIRMA_V1, FIRMA_NORMAL_V2, FIRMA_ESPECIAL_V2
+            fechaInicio = FechaDesdeClaveFeCoNom(registro.fechaInicio)
+            fechaRevision = FechaDesdeClaveFeCoNom(registro.FechaUltimaRevision)
+            fechaAuxiliar = FechaDesdeClaveFeCoNom(registro.fechaAuxiliar)
+
+            If fechaRevision < fechaInicio Then
+                GoTo RegistroInvalido
+            End If
+
+        Case FIRMA_NORMAL, FIRMA_ESPECIAL
+            fechaInicio = FechaDesdeMarca(registro.fechaInicio)
+            fechaRevision = FechaDesdeMarca(registro.FechaUltimaRevision)
+            fechaAuxiliar = FechaDesdeClaveFeCoNom(registro.fechaAuxiliar)
+            
+            If fechaRevision < fechaInicio Then
+                GoTo RegistroInvalido
+            End If
+            If registro.Firma = FIRMA_NORMAL Then
+                If Not EsNominaNormal(ruta) Then
+                    GoTo RegistroInvalido
+                End If
+            Else
+                If EsNominaNormal(ruta) Then
+                    GoTo RegistroInvalido
+                End If
+            End If
+        Case Else
+            GoTo RegistroInvalido
+    End Select
+    Exit Sub
+RegistroInvalido:
+    Err.Raise vbObjectError + 7204, "ValidarRegistroFeCoNom", "Se encontro un registro de control invalido."
+End Sub
+
+'=========================================================
+' RECUPERAR TODAS LAS GENERACIONES DE UNA NOMINA
+'=========================================================
+
+Private Sub LeerHistorialFeCoNom(ByVal n As Integer, ByVal ruta As String, ByRef historial As HistorialFeCoNom, ByRef registro As RegistroFeCoNom)
+    Dim temporal As RegistroFeCoNom
+    Dim i As Long
+    Dim cantidad As Long
+
+    historial.cantidad = 0
+    historial.Primera = 0
+    historial.UltimaRevision = 0
+    historial.posicion = 0
+    historial.Vencido = False
+    historial.HayLegado = False
+
+    If LOF(n) Mod Len(temporal) <> 0 Then
+        Err.Raise vbObjectError + 7205, "LeerHistorialFeCoNom", "El historial contiene registros incompletos."
     End If
 
-    If Not IsNumeric(Right$(texto, 2)) Then
-        GoTo FechaInvalida
+    cantidad = LOF(n) \ Len(temporal)
+
+    For i = 1 To cantidad
+
+        Get #n, i, temporal
+
+        ValidarRegistroFeCoNom temporal
+
+        If StrComp(Trim$(temporal.RutaNomina), ruta, vbTextCompare) = 0 Then
+            historial.cantidad = historial.cantidad + 1
+            If temporal.Vencido = 1 Then
+                historial.Vencido = True
+            End If
+            If EsRegistroNuevo(temporal) Then
+                If historial.Primera = 0 Then
+                    historial.Primera = temporal.fechaInicio
+                Else
+                    'Una generacion nueva no puede tener una fecha anterior al historial.
+                    If temporal.fechaInicio < historial.UltimaRevision Then
+                        Err.Raise vbObjectError + 7206, "LeerHistorialFeCoNom", "Generaciones fuera de orden."
+                    End If
+                End If
+                If temporal.FechaUltimaRevision > historial.UltimaRevision Then
+                    historial.UltimaRevision = temporal.FechaUltimaRevision
+                End If
+            Else
+                historial.HayLegado = True
+            End If
+
+            'Conservar el registro mas reciente.
+            historial.posicion = i
+            registro = temporal
+            
+        End If
+    Next i
+End Sub
+
+'=========================================================
+' DETERMINAR PLAZO ORIGINAL
+'=========================================================
+
+Private Function DiasPermitidosFeCoNom(ByVal ruta As String) As Long
+    If EsNominaNormal(ruta) Then
+        DiasPermitidosFeCoNom = DIAS_NORMAL
+    Else
+        DiasPermitidosFeCoNom = DIAS_ESPECIAL
+    End If
+End Function
+
+Private Function LimiteEdicionNomina(ByVal ruta As String, ByRef historial As HistorialFeCoNom) As Date
+    LimiteEdicionNomina = DateAdd("d", DiasPermitidosFeCoNom(ruta), FechaDesdeMarca(historial.Primera))
+End Function
+
+Private Function DetalleHistorialFeCoNom(ByVal ruta As String, ByRef historial As HistorialFeCoNom, ByRef registro As RegistroFeCoNom) As String
+    DetalleHistorialFeCoNom = "Fecha limite: " & Format$(LimiteEdicionNomina(ruta, historial), "dd/mm/yyyy hh:nn:ss") & vbCrLf & "Plazo: " & CStr(DiasPermitidosFeCoNom(ruta)) & " dias naturales."
+End Function
+
+'=========================================================
+' AUTORIZACION CENTRAL
+'
+' Se ejecuta con el archivo FeCoNom abierto y bloqueado.
+'=========================================================
+
+Private Function AutorizarHistorialFeCoNom(ByVal n As Integer, ByVal ruta As String, ByRef historial As HistorialFeCoNom, ByRef registro As RegistroFeCoNom, ByVal marcaActual As Long, ByRef detalle As String) As Boolean
+
+    Dim fechaLimite As Date
+
+    AutorizarHistorialFeCoNom = False
+
+    If historial.cantidad = 0 Or historial.HayLegado Then
+        detalle = "Solo se permite consultar esta nomina."
+        Exit Function
     End If
 
-    fechaTemporal = DateSerial(CInt(Left$(texto, 4)), CInt(mID$(texto, 6, 2)), CInt(Right$(texto, 2)))
-
-    If Format$(fechaTemporal, "yyyy-mm-dd") <> texto Then
-        GoTo FechaInvalida
+    detalle = DetalleHistorialFeCoNom(ruta, historial, registro)
+    
+    If historial.Vencido Then
+        detalle = detalle & vbCrLf & vbCrLf & "La nomina se encuentra VENCIDA."
+        Exit Function
     End If
 
-    LeerFechaControl = fechaTemporal
+    'Detectar retroceso del reloj.
+
+    If marcaActual < historial.UltimaRevision Then
+        detalle = detalle & vbCrLf & vbCrLf & "La fecha y hora actual es anterior " & "a la ultima revision registrada." & vbCrLf & "Operacion no autorizada."
+        Exit Function
+    End If
+
+    fechaLimite = LimiteEdicionNomina(ruta, historial)
+
+    'El vencimiento ocurre en el instante exacto.
+    'No esperar hasta el final del dia.
+
+    If CDbl(marcaActual) >= CDbl(historial.Primera) + CDbl(DiasPermitidosFeCoNom(ruta)) * 86400# Then
+
+        registro.Vencido = 1
+        registro.FechaUltimaRevision = marcaActual
+
+        Put #n, historial.posicion, registro
+
+        historial.Vencido = True
+        historial.UltimaRevision = marcaActual
+
+        detalle = detalle & vbCrLf & vbCrLf & "El plazo de modificacion ha vencido." & vbCrLf & "Solo se permite su consulta."
+        Exit Function
+    End If
+
+    'Actualizar la ultima revision.
+    'NO modificar la fecha de creacion.
+
+    If marcaActual > historial.UltimaRevision Then
+        registro.FechaUltimaRevision = marcaActual
+        Put #n, historial.posicion, registro
+        historial.UltimaRevision = marcaActual
+    End If
+    AutorizarHistorialFeCoNom = True
+End Function
+
+'=========================================================
+' COMPROBAR SI SE PUEDE CREAR O REGENERAR
+'=========================================================
+
+Public Function PuedeCrearNominaNueva(ByVal rutaNom As String, ByRef detalle As String) As Boolean
+
+    Dim n As Integer
+    Dim ruta As String
+
+    Dim historial As HistorialFeCoNom
+    Dim registro As RegistroFeCoNom
+    Dim marcaActual As Long
+
+    On Error GoTo ErrorControl
+
+    detalle = ""
+    ruta = NormalizarRutaFeCoNom(rutaNom)
+    marcaActual = MarcaTiempoFeCoNom(Now)
+
+    'Ya NO existe una fecha de corte por ejercicio.
+
+    If Not ExisteFeCoNom() Then
+        PuedeCrearNominaNueva = True
+        Exit Function
+    End If
+
+    n = FreeFile
+
+    Open RUTA_FECONOM For Random Access Read Write Lock Read Write As #n Len = Len(registro)
+    LeerHistorialFeCoNom n, ruta, historial, registro
+
+    If historial.cantidad = 0 Then
+        PuedeCrearNominaNueva = True
+    Else
+        'Una regeneracion solo puede realizarse dentro del plazo de la PRIMERA generacion.
+        PuedeCrearNominaNueva = AutorizarHistorialFeCoNom(n, ruta, historial, registro, marcaActual, detalle)
+    End If
+
+    Close #n
 
     Exit Function
-    
-FechaInvalida:
-    Err.Raise vbObjectError + 7102, "LeerFechaControl", "La fecha del control de nomina es invalida."
 
+ErrorControl:
+    Debug.Print Err.Number; Err.Description
+    detalle = "No fue posible iniciar la captura."
+    PuedeCrearNominaNueva = False
+    On Error Resume Next
+    If n <> 0 Then Close #n
 End Function
 
 '=========================================================
-' DETERMINAR EL PRIMER LUNES DE UN MES
-'=========================================================
-
-Private Function PrimerLunesControl(ByVal anio As Long, ByVal mes As Long) As Date
-
-    Dim primero As Date
-
-    primero = DateSerial(anio, mes, 1)
-
-    PrimerLunesControl = primero + _
-        ((8 - Weekday(primero, vbMonday)) Mod 7)
-
-End Function
-
-'=========================================================
-' IDENTIFICAR DIAS NO HABILES
+' REGISTRAR UNA NUEVA GENERACION
 '
-' Sabados, domingos y descansos generales LFT.
+' Solamente se llama despues de escribir NOM y CMP.
 '
-' Otros dias inhábiles de la empresa o electorales
-' requeriran una configuracion adicional.
+' Editar una nomina existente NO genera otro registro.
 '=========================================================
 
-Private Function EsDiaInhabilControl(ByVal fecha As Date) As Boolean
-
-    Dim anio As Long
-    Dim mes As Long
-    Dim dia As Long
-
-    anio = Year(fecha)
-    mes = Month(fecha)
-    dia = Day(fecha)
-
-    EsDiaInhabilControl = True
-
-    'Sabado o domingo.
-    If Weekday(fecha, vbMonday) >= 6 Then Exit Function
-
-    'Fechas fijas.
-    If mes = 1 And dia = 1 Then Exit Function
-    If mes = 5 And dia = 1 Then Exit Function
-    If mes = 9 And dia = 16 Then Exit Function
-    If mes = 12 And dia = 25 Then Exit Function
-
-    'Primer lunes de febrero.
-    If fecha = PrimerLunesControl(anio, 2) Then
-        Exit Function
-    End If
-
-    'Tercer lunes de marzo.
-    If fecha = PrimerLunesControl(anio, 3) + 14 Then
-        Exit Function
-    End If
-
-    'Tercer lunes de noviembre.
-    If fecha = PrimerLunesControl(anio, 11) + 14 Then
-        Exit Function
-    End If
-
-    'Transmision del Poder Ejecutivo Federal.
-    If mes = 10 And dia = 1 And anio >= 2024 Then
-
-        If (anio - 2024) Mod 6 = 0 Then
-            Exit Function
-        End If
-
-    End If
-
-    EsDiaInhabilControl = False
-
-End Function
-
-'=========================================================
-' OBTENER EL QUINTO DIA HABIL POSTERIOR AL GUARDADO
-'=========================================================
-
-Private Function LimiteEdicionNomina(ByVal fechaInicio As Date) As Date
-
-    Dim fechaActual As Date
-    Dim diasContados As Long
-
-    fechaActual = DateValue(fechaInicio)
-    diasContados = 0
-
-    Do While diasContados < DIAS_EDICION
-
-        fechaActual = DateAdd("d", 1, fechaActual)
-
-        If Not EsDiaInhabilControl(fechaActual) Then
-            diasContados = diasContados + 1
-        End If
-
-    Loop
-
-    LimiteEdicionNomina = fechaActual
-
-End Function
-
-Public Sub RegistrarPrimerGuardadoNomina(ByVal rutaNom As String)
-
-    Dim rutaNormalizada As String
+Public Sub RegistrarPrimerGuardadoNomina(ByVal rutaNom As String, ByVal fechaPagoDMY As String)
+    Dim n As Integer
+    Dim ruta As String
     Dim rutaCmp As String
 
-    Dim numeroArchivo As Integer
-    Dim posicion As Long
-    Dim cantidadRegistros As Long
-    Dim generaciones As Long
-
-    Dim primeraFecha As Long
-    Dim ultimaRevisionHistorica As Long
-    Dim vencidoHistorico As Boolean
-
+    Dim historial As HistorialFeCoNom
     Dim registro As RegistroFeCoNom
+    Dim nuevo As RegistroFeCoNom
 
-    Dim fechaActual As Date
-    Dim fechaOriginal As Date
-    Dim fechaLimiteOriginal As Date
+    Dim fechaPago As Date
+    Dim marcaActual As Long
+    Dim detalle As String
+    Dim posicion As Long
 
     Dim numeroError As Long
     Dim descripcionError As String
 
     On Error GoTo ErrorRegistro
-
-    '=========================================================
-    ' 1. IDENTIFICAR LA NOMINA
-    '=========================================================
-
-    rutaNormalizada = NormalizarRutaFeCoNom(rutaNom)
-    rutaCmp = Left$(rutaNormalizada, Len(rutaNormalizada) - 4) & ".CMP"
-
-    '=========================================================
-    ' 2. COMPROBAR EXISTENCIA DE NOM Y CMP
-    '
-    ' La funcion solamente debe ejecutarse despues
-    ' del primer guardado de una captura nueva.
-    '=========================================================
-
-    If Len(Dir$(rutaNormalizada)) = 0 Then
+    
+    ruta = NormalizarRutaFeCoNom(rutaNom)
+    rutaCmp = Left$(ruta, Len(ruta) - 4) & ".CMP"
+    fechaPago = FechaCFDI_InterpretarDMY(fechaPagoDMY)
+    
+    If Len(Dir$(ruta)) = 0 Then
         Err.Raise vbObjectError + 7210, "RegistrarPrimerGuardadoNomina", "No existe el archivo NOM."
     End If
-
-    If FileLen(rutaNormalizada) <= 0 Then
-        Err.Raise vbObjectError + 7211, "RegistrarPrimerGuardadoNomina", "No se puede registrar una nomina vacia."
+    If FileLen(ruta) <= 0 Then
+        Err.Raise vbObjectError + 7211, "RegistrarPrimerGuardadoNomina", "La nomina no contiene datos."
     End If
-
     If Len(Dir$(rutaCmp)) = 0 Then
-        Err.Raise vbObjectError + 7212, "RegistrarPrimerGuardadoNomina", "No existe el complemento CMP."
+        Err.Raise vbObjectError + 7212, "RegistrarPrimerGuardadoNomina", "No existe el archivo CMP."
     End If
-
-    '=========================================================
-    ' 3. COMPROBAR CARPETA DEL HISTORIAL
-    '=========================================================
-
     If Len(Dir$("C:\GconTA", vbDirectory)) = 0 Then
-        Err.Raise vbObjectError + 7213, "RegistrarPrimerGuardadoNomina", "No existe la carpeta C:\GconTA."
+        Err.Raise vbObjectError + 7213, "RegistrarPrimerGuardadoNomina", "No existe la carpeta GconTA."
     End If
 
-    '=========================================================
-    ' 4. ABRIR EXCLUSIVAMENTE FECONOM.DNO
-    '
-    ' No consultar ni escribir el Registro de Windows.
-    '
-    ' Si el archivo no existe, se crea.
-    '=========================================================
+    n = FreeFile
 
-    numeroArchivo = FreeFile
-    Open RUTA_FECONOM For Random Access Read Write Lock Read Write As #numeroArchivo Len = Len(registro)
+    Open RUTA_FECONOM For Random Access Read Write Lock Read Write As #n Len = Len(registro)
+    
+    LeerHistorialFeCoNom n, ruta, historial, registro
+    'Fecha y hora real de esta generacion.
+    marcaActual = MarcaTiempoFeCoNom(Now)
 
-    '=========================================================
-    ' 5. BUSCAR GENERACIONES ANTERIORES
-    '
-    ' El resultado permite conocer:
-    '
-    ' - Numero de generaciones anteriores.
-    ' - Fecha de la primera generacion.
-    ' - Ultima revision registrada.
-    ' - Si ya existio un vencimiento.
-    '=========================================================
-
-    posicion = BuscarRegistroFeCoNom(numeroArchivo, rutaNormalizada, registro, generaciones, primeraFecha, ultimaRevisionHistorica, vencidoHistorico)
-    fechaActual = Date
-
-    '=========================================================
-    ' 6. DETERMINAR LA FECHA ORIGINAL
-    '
-    ' GENERACION 1:
-    ' El primer guardado es la fecha actual.
-    '
-    ' GENERACION 2 O SUPERIOR:
-    ' Conservar el primer guardado historico.
-    '
-    ' La nueva generacion NO renueva el plazo.
-    '=========================================================
-
-    If generaciones = 0 Then
-        fechaOriginal = fechaActual
-    Else
-        fechaOriginal = FechaDesdeClaveFeCoNom(primeraFecha)
-
-        '-----------------------------------------------------
-        ' COMPROBAR RETROCESO DE FECHA
-        '-----------------------------------------------------
-
-        If fechaActual < FechaDesdeClaveFeCoNom(ultimaRevisionHistorica) Then
-            Err.Raise vbObjectError + 7216, "RegistrarPrimerGuardadoNomina", "La fecha actual es anterior a una revision registrada."
-
+    If historial.cantidad > 0 Then
+        'Revalidar antes de registrar una regeneracion.
+        If Not AutorizarHistorialFeCoNom(n, ruta, historial, registro, marcaActual, detalle) Then
+            Err.Raise vbObjectError + 7214, "RegistrarPrimerGuardadoNomina", detalle
         End If
-
     End If
 
-    fechaLimiteOriginal = LimiteEdicionNomina(fechaOriginal)
+    '=====================================================
+    ' CREAR UN REGISTRO INDEPENDIENTE
+    '=====================================================
 
-    '=========================================================
-    ' 7. PREPARAR NUEVA GENERACION
-    '
-    ' Cada registro contiene la fecha en que se
-    ' genero esa version de la nomina.
-    '
-    ' Ejemplo:
-    ' Generacion 1 -> NOV12026
-    ' Generacion 2 -> NOV12026 (1)
-    ' Generacion 3 -> NOV12026 (2)
-    '
-    ' El nombre fisico del NOM no cambia.
-    '=========================================================
-
-    registro.Firma = FIRMA_FECONOM
-    registro.RutaNomina = rutaNormalizada
-    registro.fechaInicio = ClaveFechaFeCoNom(fechaActual)
-    registro.FechaUltimaRevision = ClaveFechaFeCoNom(fechaActual)
-    registro.fechaLimite = ClaveFechaFeCoNom(LimiteEdicionNomina(fechaActual))
-    registro.Vencido = 0
-
-    '=========================================================
-    ' 8. CONSERVAR BLOQUEO HISTORICO
-    '
-    ' Si alguna generacion ya vencio o termino
-    ' el plazo original, la nueva generacion
-    ' quedara igualmente bloqueada para edicion.
-    '=========================================================
-
-    If vencidoHistorico Or fechaActual > fechaLimiteOriginal Then
-        registro.Vencido = 1
+    If EsNominaNormal(ruta) Then
+        nuevo.Firma = FIRMA_NORMAL
+    Else
+        nuevo.Firma = FIRMA_ESPECIAL
     End If
 
-    '=========================================================
-    ' 9. AGREGAR LA NUEVA GENERACION AL FINAL
-    '
-    ' Nunca sobrescribir registros anteriores.
-    '
-    ' El contador sera:
-    '
-    ' generaciones + 1
-    '
-    ' No modificar NOM ni CMP.
-    '=========================================================
+    nuevo.RutaNomina = ruta
+    nuevo.fechaInicio = marcaActual
+    nuevo.FechaUltimaRevision = marcaActual
+    nuevo.fechaAuxiliar = ClaveFechaFeCoNom(fechaPago)
 
-    cantidadRegistros = LOF(numeroArchivo) \ Len(registro)
-    Put #numeroArchivo, cantidadRegistros + 1, registro
+    nuevo.Vencido = 0
+    ValidarRegistroFeCoNom nuevo
+    posicion = (LOF(n) \ Len(nuevo)) + 1
 
-    '=========================================================
-    ' 10. CERRAR HISTORIAL
-    '=========================================================
+    Put #n, posicion, nuevo
 
-    Close #numeroArchivo
-    numeroArchivo = 0
-
+    Close #n
+    n = 0
+    
     Exit Sub
 
 ErrorRegistro:
-
     numeroError = Err.Number
     descripcionError = Err.Description
 
+    Debug.Print numeroError; descripcionError
+
     On Error Resume Next
 
-    If numeroArchivo <> 0 Then
-        Close #numeroArchivo
-    End If
+    If n <> 0 Then Close #n
 
     On Error GoTo 0
 
-    Err.Raise numeroError, "RegistrarPrimerGuardadoNomina", descripcionError
+    Err.Raise numeroError, "Nomina", "No fue posible completar el guardado."
 End Sub
 
+'=========================================================
+' AUTORIZAR MODIFICACION Y PLANTILLAS CFDI
+'=========================================================
+
 Public Function PuedeModificarNomina5Dias(ByVal rutaNom As String, ByRef detalle As String) As Boolean
+    Dim n As Integer
+    Dim ruta As String
 
-    Dim rutaNormalizada As String
-
-    Dim numeroArchivo As Integer
-    Dim posicion As Long
-    Dim generaciones As Long
-
-    Dim primeraFecha As Long
-    Dim ultimaRevisionHistorica As Long
-    Dim vencidoHistorico As Boolean
-
+    Dim historial As HistorialFeCoNom
     Dim registro As RegistroFeCoNom
 
-    Dim fechaInicio As Date
-    Dim fechaUltima As Date
-    Dim fechaLimiteEdicion As Date
-    Dim fechaRevisionActual As Date
+    Dim marcaActual As Long
+
+    On Error GoTo ErrorControl
+
+    detalle = ""
+    ruta = NormalizarRutaFeCoNom(rutaNom)
+    
+    If Not ExisteFeCoNom() Then
+        detalle = "Solo se permite consultar esta nomina."
+        Exit Function
+    End If
+    
+    n = FreeFile
+    
+    Open RUTA_FECONOM For Random Access Read Write Lock Read Write As #n Len = Len(registro)
+
+    LeerHistorialFeCoNom n, ruta, historial, registro
+    marcaActual = MarcaTiempoFeCoNom(Now)
+    PuedeModificarNomina5Dias = AutorizarHistorialFeCoNom(n, ruta, historial, registro, marcaActual, detalle)
+    Close #n
+
+    Exit Function
+
+ErrorControl:
+    Debug.Print Err.Number; Err.Description
+    detalle = "No se autorizan modificaciones en esta nomina."
+    PuedeModificarNomina5Dias = False
+    On Error Resume Next
+    If n <> 0 Then Close #n
+End Function
+
+'=========================================================
+' RECUPERAR FECHA DE PAGO DE LA ULTIMA GENERACION
+'=========================================================
+
+Public Function ObtenerFechaPagoFeCoNom(ByVal rutaNom As String) As String
+    Dim n As Integer
+    Dim ruta As String
+
+    Dim historial As HistorialFeCoNom
+    Dim registro As RegistroFeCoNom
 
     Dim numeroError As Long
     Dim descripcionError As String
 
-    On Error GoTo ErrorControl
+    On Error GoTo ErrorLectura
 
-    PuedeModificarNomina5Dias = False
-    detalle = ""
+    ruta = NormalizarRutaFeCoNom(rutaNom)
 
-    '=========================================================
-    ' 1. IDENTIFICAR LA NOMINA
-    '=========================================================
-
-    rutaNormalizada = NormalizarRutaFeCoNom(rutaNom)
-
-    '=========================================================
-    ' 2. COMPROBAR HISTORIAL BINARIO
-    '
-    ' Si el archivo no existe:
-    ' SOLO CONSULTA.
-    '
-    ' No crear registros al abrir una nomina.
-    '=========================================================
-
-    If Len(Dir$(RUTA_FECONOM)) = 0 Then
-        detalle = "No existe un historial de fechas para autorizar modificaciones."
-        Exit Function
+    If Not ExisteFeCoNom() Then
+        Err.Raise vbObjectError + 7220, "ObtenerFechaPagoFeCoNom", "No existe FeCoNom.dno."
     End If
+    n = FreeFile
+    Open RUTA_FECONOM For Random Access Read Lock Write As #n Len = Len(registro)
 
-    '=========================================================
-    ' 3. ABRIR FECONOM.DNO
-    '=========================================================
+    LeerHistorialFeCoNom n, ruta, historial, registro
 
-    numeroArchivo = FreeFile
-
-    Open RUTA_FECONOM For Random Access Read Write Lock Read Write As #numeroArchivo Len = Len(registro)
-
-    '=========================================================
-    ' 4. BUSCAR LA NOMINA Y SUS GENERACIONES
-    '=========================================================
-
-    posicion = BuscarRegistroFeCoNom(numeroArchivo, rutaNormalizada, registro, generaciones, primeraFecha, ultimaRevisionHistorica, vencidoHistorico)
-
-    If posicion = 0 Then
-        detalle = "La nomina no tiene una fecha de primer guardado registrada." & vbCrLf & "Solo se permite su consulta."
-        Close #numeroArchivo
-        numeroArchivo = 0
-        Exit Function
+    If historial.cantidad = 0 Then
+        Err.Raise vbObjectError + 7221, "ObtenerFechaPagoFeCoNom", "No existe fecha de pago registrada."
     End If
-
-    '=========================================================
-    ' 5. RECUPERAR EL PLAZO ORIGINAL
-    '
-    ' IMPORTANTE:
-    '
-    ' Se utiliza SIEMPRE la fecha de la primera
-    ' generacion, no la de la ultima.
-    '
-    ' Eliminar y recrear NOM o CMP no modifica
-    ' este plazo.
-    '=========================================================
-
-    fechaInicio = FechaDesdeClaveFeCoNom(primeraFecha)
-    fechaUltima = FechaDesdeClaveFeCoNom(ultimaRevisionHistorica)
-    fechaLimiteEdicion = LimiteEdicionNomina(fechaInicio)
-
-    '=========================================================
-    ' 6. CONSERVAR REGLA HISTORICA
-    '
-    ' Nominas anteriores a la segunda quincena
-    ' de noviembre de 2026:
-    ' SOLO CONSULTA.
-    '=========================================================
-
-    If NominaHistoricaSoloConsulta(rutaNormalizada, fechaInicio) Then
-        detalle = "Nomina historica." & vbCrLf & "Solo se permite su consulta."
-        Close #numeroArchivo
-        numeroArchivo = 0
-        Exit Function
+    If Not EsRegistroNuevo(registro) Then
+        Err.Raise vbObjectError + 7222, "ObtenerFechaPagoFeCoNom", "La nomina utiliza un control anterior."
     End If
-
-    '=========================================================
-    ' 7. COMPROBAR BLOQUEOS ANTERIORES
-    '
-    ' Una nueva generacion no puede reactivar
-    ' una nomina cuyo plazo ya fue cerrado.
-    '=========================================================
-
-    If vencidoHistorico Then
-        detalle = "La nomina se encuentra fuera del periodo permitido para edicion."
-        Close #numeroArchivo
-        numeroArchivo = 0
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 8. DETECTAR RETROCESO DEL RELOJ
-    '
-    ' Se utiliza la ultima fecha registrada
-    ' entre todas las generaciones.
-    '=========================================================
-
-    If Date < fechaInicio Or Date < fechaUltima Then
-        detalle = "Se detecto una inconsistencia en la fecha de revision." & vbCrLf & "No se autoriza editar esta nomina."
-        Close #numeroArchivo
-        numeroArchivo = 0
-
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 9. VERIFICAR LOS CINCO DIAS HABILES
-    '
-    ' Siempre desde la primera generacion.
-    '
-    ' No importa cuantas veces fue recreada.
-    '=========================================================
-
-    If Date > fechaLimiteEdicion Then
-
-        '-------------------------------------------------
-        ' MARCAR ULTIMA GENERACION COMO VENCIDA
-        '-------------------------------------------------
-
-        registro.Vencido = 1
-        registro.FechaUltimaRevision = ClaveFechaFeCoNom(Date)
-
-        Put #numeroArchivo, posicion, registro
-
-        Close #numeroArchivo
-        numeroArchivo = 0
-
-        detalle = "El plazo de cinco dias habiles ha vencido." & vbCrLf & "Solo se permite su consulta."
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 10. ACTUALIZAR LA ULTIMA REVISION
-    '
-    ' Solo se actualiza el registro de la
-    ' generacion mas reciente.
-    '
-    ' No cambiar:
-    ' - Primera fecha historica.
-    ' - Fecha de generacion.
-    ' - Fecha limite.
-    ' - Numero de generaciones.
-    '=========================================================
-
-    fechaRevisionActual = FechaDesdeClaveFeCoNom(registro.FechaUltimaRevision)
-    
-    If Date > fechaRevisionActual Then
-        registro.FechaUltimaRevision = ClaveFechaFeCoNom(Date)
-        Put #numeroArchivo, posicion, registro
-    End If
-
-    '=========================================================
-    ' 11. CERRAR HISTORIAL
-    '=========================================================
-
-    Close #numeroArchivo
-    numeroArchivo = 0
-
-    '=========================================================
-    ' 12. AUTORIZAR EDICION
-    '=========================================================
-
-    PuedeModificarNomina5Dias = True
-    detalle = "Edicion permitida dentro de los cinco dias habiles." & vbCrLf & "Fecha limite: " & Format$(fechaLimiteEdicion, "dd/mm/yyyy")
+    ObtenerFechaPagoFeCoNom = FechaCFDI_FormatoDMY(FechaDesdeClaveFeCoNom(registro.fechaAuxiliar))
+    Close #n
     Exit Function
 
-ErrorControl:
-
+ErrorLectura:
     numeroError = Err.Number
     descripcionError = Err.Description
-
     On Error Resume Next
-
-    If numeroArchivo <> 0 Then
-        Close #numeroArchivo
-    End If
+    If n <> 0 Then Close #n
     On Error GoTo 0
-
-    PuedeModificarNomina5Dias = False
-    detalle = "No fue posible verificar el historial de la nomina." & vbCrLf & "No se autorizan modificaciones." & vbCrLf & vbCrLf & "Error " & CStr(numeroError) & ": " & descripcionError
-
+    Err.Raise numeroError, "ObtenerFechaPagoFeCoNom", descripcionError
 End Function
 
 '=========================================================
-' NORMALIZAR LA RUTA DE UNA NOMINA
-'
-' La identificacion depende de la ruta completa,
-' no de la fecha de creacion del archivo.
+' CONTADOR DE GENERACIONES
 '=========================================================
-
-Private Function NormalizarRutaFeCoNom(ByVal rutaNom As String) As String
-
-    Dim ruta As String
-
-    ruta = UCase$(Trim$(rutaNom))
-    
-    If Len(ruta) = 0 Then
-        Err.Raise vbObjectError + 7200, "NormalizarRutaFeCoNom", "La ruta de nomina esta vacia."
-    End If
-
-    If InStrRev(ruta, "\") = 0 Then
-        Err.Raise vbObjectError + 7201, "NormalizarRutaFeCoNom", "Se requiere la ruta completa del archivo NOM."
-    End If
-
-    If Right$(ruta, 4) <> ".NOM" Then
-        Err.Raise vbObjectError + 7202, "NormalizarRutaFeCoNom", "El archivo debe tener extension NOM."
-    End If
-
-    If Len(ruta) > 260 Then
-        Err.Raise vbObjectError + 7203, "NormalizarRutaFeCoNom", "La ruta supera la longitud permitida."
-    End If
-    NormalizarRutaFeCoNom = ruta
-
-End Function
-
-'=========================================================
-' CONVERTIR FECHA A NUMERO AAAAMMDD
-'
-' Ejemplo:
-'
-' 26/11/2026 -> 20261126
-'
-' Este numero es informacion interna del registro.
-'=========================================================
-
-Private Function ClaveFechaFeCoNom(ByVal fecha As Date) As Long
-    ClaveFechaFeCoNom = CLng(Format$(DateValue(fecha), "yyyymmdd"))
-End Function
-
-'=========================================================
-' CONVERTIR NUMERO AAAAMMDD A FECHA
-'
-' Utiliza LeerFechaControl(), que ya existe
-' en modEdicionNomina5Dias.bas.
-'=========================================================
-
-Private Function FechaDesdeClaveFeCoNom(ByVal numeroFecha As Long) As Date
-
-    Dim texto As String
-
-    If numeroFecha < 19000101 Or _
-       numeroFecha > 99991231 Then
-        Err.Raise vbObjectError + 7204, "FechaDesdeClaveFeCoNom", "Fecha numerica fuera de rango."
-    End If
-
-    texto = Format$(numeroFecha, "00000000")
-    FechaDesdeClaveFeCoNom = LeerFechaControl(Left$(texto, 4) & "-" & mID$(texto, 5, 2) & "-" & Right$(texto, 2))
-End Function
-
-Private Function BuscarRegistroFeCoNom(ByVal numeroArchivo As Integer, ByVal rutaNormalizada As String, ByRef registro As RegistroFeCoNom, ByRef generaciones As Long, ByRef primeraFecha As Long, ByRef ultimaRevisionHistorica As Long, ByRef vencidoHistorico As Boolean) As Long
-
-    Dim temporal As RegistroFeCoNom
-    Dim cantidad As Long
-    Dim posicion As Long
-
-    '=========================================================
-    ' BUSQUEDA DE HISTORIAL POR GENERACIONES
-    '
-    ' Una misma ruta puede aparecer varias veces.
-    '
-    ' Primera aparicion:
-    '   Generacion 1
-    '
-    ' Segunda aparicion:
-    '   Generacion 2
-    '
-    ' Tercera aparicion:
-    '   Generacion 3
-    '
-    ' No se eliminan registros anteriores.
-    '=========================================================
-
-    BuscarRegistroFeCoNom = 0
-
-    generaciones = 0
-    primeraFecha = 0
-    ultimaRevisionHistorica = 0
-    vencidoHistorico = False
-
-    '=====================================================
-    ' 1. VALIDAR LONGITUD DEL ARCHIVO
-    '=====================================================
-
-    If LOF(numeroArchivo) Mod Len(temporal) <> 0 Then
-        Err.Raise vbObjectError + 7205, "BuscarRegistroFeCoNom", "El historial contiene registros incompletos."
-    End If
-
-    cantidad = LOF(numeroArchivo) \ Len(temporal)
-
-    '=====================================================
-    ' 2. RECORRER EL HISTORIAL COMPLETO
-    '=====================================================
-
-    For posicion = 1 To cantidad
-        Get #numeroArchivo, posicion, temporal
-
-        '-------------------------------------------------
-        ' VALIDAR EL REGISTRO BINARIO
-        '-------------------------------------------------
-
-        If Not RegistroValidoFeCoNom(temporal) Then
-            Err.Raise vbObjectError + 7206, "BuscarRegistroFeCoNom", "Se detecto un registro invalido en el historial de nominas."
-        End If
-
-        '-------------------------------------------------
-        ' COMPROBAR SI PERTENECE A ESTA NOMINA
-        '-------------------------------------------------
-
-        If StrComp(UCase$(Trim$(temporal.RutaNomina)), rutaNormalizada, vbBinaryCompare) = 0 Then
-            generaciones = generaciones + 1
-
-            '---------------------------------------------
-            ' PRIMERA GENERACION
-            '
-            ' Conservar la fecha mas antigua.
-            '---------------------------------------------
-
-            If generaciones = 1 Then
-                primeraFecha = temporal.fechaInicio
-            Else
-                'Una generacion posterior no puede tener una fecha anterior a la primera.
-
-                If temporal.fechaInicio < primeraFecha Then
-                    Err.Raise vbObjectError + 7208, "BuscarRegistroFeCoNom", "El historial tiene fechas de generacion inconsistentes."
-                End If
-            End If
-
-            '---------------------------------------------
-            ' ULTIMA REVISION CONOCIDA
-            '
-            ' Conservar la fecha maxima observada
-            ' entre todas las generaciones.
-            '---------------------------------------------
-
-            If temporal.FechaUltimaRevision > ultimaRevisionHistorica Then
-                ultimaRevisionHistorica = temporal.FechaUltimaRevision
-            End If
-
-            '---------------------------------------------
-            ' BLOQUEO HISTORICO
-            '
-            ' Si alguna generacion fue cerrada,
-            ' las posteriores no la reactivan.
-            '---------------------------------------------
-
-            If temporal.Vencido = 1 Then
-                vencidoHistorico = True
-            End If
-
-            '---------------------------------------------
-            ' CONSERVAR LA GENERACION MAS RECIENTE
-            '---------------------------------------------
-
-            registro = temporal
-            BuscarRegistroFeCoNom = posicion
-        End If
-    Next posicion
-End Function
-
-Private Function RegistroValidoFeCoNom(ByRef registro As RegistroFeCoNom) As Boolean
-
-    Dim ruta As String
-
-    Dim fechaInicio As Date
-    Dim fechaRevision As Date
-    Dim fechaLimite As Date
-
-    On Error GoTo ErrorValidacion
-
-    RegistroValidoFeCoNom = False
-
-    '=========================================================
-    ' 1. COMPROBAR FIRMA DEL REGISTRO
-    '=========================================================
-
-    If registro.Firma <> FIRMA_FECONOM Then
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 2. COMPROBAR IDENTIFICADOR DE NOMINA
-    '=========================================================
-
-    ruta = UCase$(Trim$(registro.RutaNomina))
-    
-    If Len(ruta) = 0 Then Exit Function
-    If Right$(ruta, 4) <> ".NOM" Then
-        Exit Function
-    End If
-    If InStrRev(ruta, "\") = 0 Then
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 3. VALIDAR ESTADO DEL REGISTRO
-    '=========================================================
-
-    If registro.Vencido <> 0 And registro.Vencido <> 1 Then
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 4. RECUPERAR FECHAS BINARIAS
-    '
-    ' No consultar:
-    ' - Registro de Windows.
-    ' - DateCreated.
-    ' - DateLastModified.
-    '=========================================================
-
-    fechaInicio = FechaDesdeClaveFeCoNom(registro.fechaInicio)
-    fechaRevision = FechaDesdeClaveFeCoNom(registro.FechaUltimaRevision)
-    fechaLimite = FechaDesdeClaveFeCoNom(registro.fechaLimite)
-
-    '=========================================================
-    ' 5. VALIDAR ORDEN CRONOLOGICO
-    '=========================================================
-
-    If fechaRevision < fechaInicio Then
-        Exit Function
-    End If
-
-    If fechaLimite < fechaInicio Then
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 6. VERIFICAR LOS CINCO DIAS HABILES
-    '
-    ' El limite de cada registro debe coincidir
-    ' con su fecha de generacion.
-    '=========================================================
-
-    If fechaLimite <> LimiteEdicionNomina(fechaInicio) Then
-        Exit Function
-    End If
-
-    '=========================================================
-    ' 7. REGISTRO VALIDO
-    '=========================================================
-
-    RegistroValidoFeCoNom = True
-    Exit Function
-ErrorValidacion:
-    RegistroValidoFeCoNom = False
-End Function
-
-'=========================================================
-' CORTE HISTORICO DE EDICION
-'
-' La segunda quincena de NOVIEMBRE 2026 es
-' el primer periodo normal que podra editarse,
-' siempre que cumpla el plazo de cinco dias habiles.
-'
-' Periodos anteriores:
-'   SOLO CONSULTA.
-'
-' La fecha original del primer guardado tambien
-' debe ser igual o posterior al 16/11/2026.
-'
-' No se utilizan las fechas de NOM ni CMP.
-'=========================================================
-
-Private Function NominaHistoricaSoloConsulta(ByVal rutaNom As String, ByVal fechaPrimerGuardado As Date) As Boolean
-
-    Dim nombre As String
-    Dim mesTexto As String
-    Dim numeroQuincena As String
-
-    Dim anio As Integer
-    Dim mes As Integer
-    Dim diaInicio As Integer
-
-    Dim fechaPeriodo As Date
-    Dim fechaCorte As Date
-
-    fechaCorte = DateSerial(2026, 11, 16)
-
-    NominaHistoricaSoloConsulta = False
-
-    '=====================================================
-    ' 1. BLOQUEAR REGISTROS ANTERIORES AL CORTE
-    '=====================================================
-
-    If DateValue(fechaPrimerGuardado) < fechaCorte Then
-        NominaHistoricaSoloConsulta = True
-        Exit Function
-    End If
-
-    '=====================================================
-    ' 2. OBTENER EL NOMBRE DE LA NOMINA
-    '=====================================================
-
-    nombre = UCase$(mID$(rutaNom, InStrRev(rutaNom, "\") + 1))
-
-    If Right$(nombre, 4) <> ".NOM" Then
-        Exit Function
-    End If
-
-    nombre = Left$(nombre, Len(nombre) - 4)
-
-    '=====================================================
-    ' 3. IDENTIFICAR NOMINA NORMAL
-    '
-    ' Formato original:
-    ' MMM + QUINCENA + AAAA
-    '
-    ' Ejemplos:
-    ' NOV12026
-    ' NOV22026
-    ' DIC12026
-    '
-    ' Las especiales conservan el control
-    ' de la fecha de su primer guardado.
-    '=====================================================
-
-    If Len(nombre) <> 8 Then
-        Exit Function
-    End If
-
-    numeroQuincena = mID$(nombre, 4, 1)
-
-    If numeroQuincena <> "1" And numeroQuincena <> "2" Then
-        Exit Function
-    End If
-
-    If Not IsNumeric(Right$(nombre, 4)) Then
-        Exit Function
-    End If
-
-    anio = CInt(Right$(nombre, 4))
-    mesTexto = Left$(nombre, 3)
-
-    Select Case mesTexto
-        Case "ENE"
-            mes = 1
-        Case "FEB"
-            mes = 2
-        Case "MAR"
-            mes = 3
-        Case "ABR"
-            mes = 4
-        Case "MAY"
-            mes = 5
-        Case "JUN"
-            mes = 6
-        Case "JUL"
-            mes = 7
-        Case "AGO"
-            mes = 8
-        Case "SEP"
-            mes = 9
-        Case "OCT"
-            mes = 10
-        Case "NOV"
-            mes = 11
-        Case "DIC"
-            mes = 12
-        Case Else
-            Exit Function
-    End Select
-
-    If numeroQuincena = "1" Then
-        diaInicio = 1
-    Else
-        diaInicio = 16
-    End If
-
-    fechaPeriodo = DateSerial(anio, mes, diaInicio)
-
-    If fechaPeriodo < fechaCorte Then
-        NominaHistoricaSoloConsulta = True
-    End If
-End Function
 
 Public Function GeneracionesRegistradasFeCoNom(ByVal rutaNom As String) As Long
+    Dim n As Integer
+    Dim ruta As String
 
-    Dim numeroArchivo As Integer
-    Dim rutaNormalizada As String
+    Dim historial As HistorialFeCoNom
     Dim registro As RegistroFeCoNom
-    Dim posicion As Long
-    Dim generaciones As Long
-    Dim primeraFecha As Long
-    Dim ultimaRevision As Long
-    Dim vencidoHistorico As Boolean
 
-    On Error GoTo ErrorConsulta
+    On Error GoTo ErrorLectura
 
-    GeneracionesRegistradasFeCoNom = 0
+    If Not ExisteFeCoNom() Then Exit Function
+    ruta = NormalizarRutaFeCoNom(rutaNom)
+    n = FreeFile
 
-    If Len(Dir$(RUTA_FECONOM)) = 0 Then
-        Exit Function
-    End If
-    
-    rutaNormalizada = NormalizarRutaFeCoNom(rutaNom)
-    numeroArchivo = FreeFile
+    Open RUTA_FECONOM For Random Access Read Lock Write As #n Len = Len(registro)
 
-    Open RUTA_FECONOM For Random Access Read As #numeroArchivo Len = Len(registro)
+    LeerHistorialFeCoNom n, ruta, historial, registro
+    GeneracionesRegistradasFeCoNom = historial.cantidad
 
-    posicion = BuscarRegistroFeCoNom(numeroArchivo, rutaNormalizada, registro, generaciones, primeraFecha, ultimaRevision, vencidoHistorico)
-
-    Close #numeroArchivo
-    numeroArchivo = 0
-
-    GeneracionesRegistradasFeCoNom = generaciones
-
+    Close #n
     Exit Function
-ErrorConsulta:
-    Debug.Print "Consulta FeCoNom: "; Err.Description
 
+ErrorLectura:
+    GeneracionesRegistradasFeCoNom = -1
+    Debug.Print "Error FeCoNom: "; Err.Description
     On Error Resume Next
-    If numeroArchivo <> 0 Then Close #numeroArchivo
-
+    If n <> 0 Then Close #n
 End Function
 

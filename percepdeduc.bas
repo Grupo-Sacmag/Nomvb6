@@ -581,12 +581,59 @@ Private Function ImporteCFDINuevo(ByVal gr As Object, ByVal fila As Long, _
     End If
 End Function
 
+Public Sub ObtenerAuxiliaresExentosCFDI(ByVal gr As Object, ByVal fila As Long, ByRef exAguinaldo As Currency, ByRef exPrimaVac As Currency)
+    Dim numeroEmpleado As Long
+    Dim registro As nom
+
+    exAguinaldo = 0
+    exPrimaVac = 0
+
+    If Not EsSeparacionNueva() Then Exit Sub
+    If OrigenCFDI = 0 Then
+        'Captura activa: utilizar los valores en memoria.
+        Form8.LeerDetalleExentoActivoCFDI fila, exAguinaldo, exPrimaVac
+    ElseIf OrigenCFDI = 1 Then
+
+        'Viewer: recuperar los importes archivados.
+        If Not IsNumeric(gr.TextMatrix(fila, C_NUM)) Then
+            Err.Raise vbObjectError + 5901, "ObtenerAuxiliaresExentosCFDI", "Numero de empleado no valido."
+        End If
+
+        numeroEmpleado = CLng(gr.TextMatrix(fila, C_NUM))
+
+        If numeroEmpleado < 1 Then
+            Err.Raise vbObjectError + 5902, "ObtenerAuxiliaresExentosCFDI", "Numero de empleado fuera de rango."
+        End If
+
+        If LOF(6) < numeroEmpleado * Len(registro) Then
+            Err.Raise vbObjectError + 5903, "ObtenerAuxiliaresExentosCFDI", "No existe el registro NOM del empleado " & CStr(numeroEmpleado)
+        End If
+
+        Get #6, numeroEmpleado, registro
+        
+        Select Case registro.hstri
+            Case CCur(MARCA_FINIQUITO_2027), CCur(MARCA_LIQUIDACION_2027)
+
+                exAguinaldo = registro.hs_no
+                exPrimaVac = registro.hs_db
+        End Select
+    Else
+        Err.Raise vbObjectError + 5904, "ObtenerAuxiliaresExentosCFDI", "Origen CFDI no reconocido."
+    End If
+
+    If exAguinaldo < 0 Or exPrimaVac < 0 Then
+        Err.Raise vbObjectError + 5905, "ObtenerAuxiliaresExentosCFDI", "Se encontraron exentos auxiliares negativos."
+    End If
+End Sub
+
 Private Sub rengSeparacionNueva(ByVal gr As Object)
     Dim importeIngreso As Currency
     Dim importeExento As Currency
     Dim sumaConceptos As Currency
     Dim deduccionGrid As Currency
     Dim creditoGrid As Currency
+    Dim exAguinaldoAux As Currency
+    Dim exPrimaAux As Currency
 
     On Error GoTo ErrorSeparacion
 
@@ -603,18 +650,17 @@ Private Sub rengSeparacionNueva(ByVal gr As Object)
     g_ExentoAguiLiq = 0: g_GravadoAguiLiq = 0
     g_ExentoPVacLiq = 0: g_GravadoPVacLiq = 0
 
-    sumaConceptos = ImporteCFDINuevo(gr, I7, C_SUELDO) + _
-                    ImporteCFDINuevo(gr, I7, C_OTRAS) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_AGUI) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_ANTIG) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_PRIMAVAC) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_COMPENS) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_INDEMN) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_BONO) + _
-                    ImporteCFDINuevo(gr, I7, C_LQ_SDOVAC)
+    sumaConceptos = ImporteCFDINuevo(gr, I7, C_SUELDO) + ImporteCFDINuevo(gr, I7, C_OTRAS) + ImporteCFDINuevo(gr, I7, C_LQ_AGUI) + ImporteCFDINuevo(gr, I7, C_LQ_ANTIG) + ImporteCFDINuevo(gr, I7, C_LQ_PRIMAVAC) + _
+                    ImporteCFDINuevo(gr, I7, C_LQ_COMPENS) + ImporteCFDINuevo(gr, I7, C_LQ_INDEMN) + ImporteCFDINuevo(gr, I7, C_LQ_BONO) + ImporteCFDINuevo(gr, I7, C_LQ_SDOVAC)
 
+    ObtenerAuxiliaresExentosCFDI gr, I7, exAguinaldoAux, exPrimaAux
+    sumaConceptos = sumaConceptos + exAguinaldoAux + exPrimaAux
     importeIngreso = ImporteCFDINuevo(gr, I7, C_TOTING)
     importeExento = ImporteCFDINuevo(gr, I7, C_EXENTA)
+
+    If exAguinaldoAux + exPrimaAux > importeExento Then
+        Err.Raise vbObjectError + 5906, "rengSeparacionNueva", "Los exentos auxiliares superan la percepcion exenta del empleado " & gr.TextMatrix(I7, C_NUM)
+    End If
 
     If Abs(sumaConceptos - importeIngreso) > CCur(0.01) Then
         Err.Raise vbObjectError + 302, "rengSeparacionNueva", _

@@ -127,13 +127,24 @@ Const COL_2DA_RFC As Long = 98
 Const COL_2DA_BANDERA As Long = 295   ' GP
 Private Declare Sub Sleep Lib "kernel32" (ByVal dwMilliseconds As Long)
 
+Private Declare Function RegistrarFormatoClipboard Lib "user32" Alias "RegisterClipboardFormatA" (ByVal nombreFormato As String) As Long
+Private Declare Function AbrirClipboard Lib "user32" Alias "OpenClipboard" (ByVal hWnd As Long) As Long
+Private Declare Function VaciarClipboard Lib "user32" Alias "EmptyClipboard" () As Long
+Private Declare Function CerrarClipboard Lib "user32" Alias "CloseClipboard" () As Long
+Private Declare Function PonerDatosClipboard Lib "user32" Alias "SetClipboardData" (ByVal formato As Long, ByVal hMem As Long) As Long
+Private Declare Function ReservarMemoria Lib "kernel32" Alias "GlobalAlloc" (ByVal banderas As Long, ByVal cantidad As Long) As Long
+Private Declare Function BloquearMemoria Lib "kernel32" Alias "GlobalLock" (ByVal hMem As Long) As Long
+Private Declare Function DesbloquearMemoria Lib "kernel32" Alias "GlobalUnlock" (ByVal hMem As Long) As Long
+Private Declare Function LiberarMemoria Lib "kernel32" Alias "GlobalFree" (ByVal hMem As Long) As Long
+Private Declare Sub CopiarMemoria Lib "kernel32" Alias "RtlMoveMemory" (ByVal destino As Long, ByVal origen As Long, ByVal cantidad As Long)
+
+Private Const CFDI_CF_UNICODETEXT As Long = 13
+Private Const CFDI_GMEM As Long = &H42
+
 Private FechaPagoCFDI As Date
 Private FechaInicialCFDI As Date
 Private FechaFinalCFDI As Date
 
-'================================================
-' CONTROL TEMPORAL DE FOLIOS CFDI
-'================================================
 Private Const ARCHIVO_FOLIOS_TEMP As String = "C:\GconTA\CFDI_FOLIOS_TEMP.txt"
 
 Private mFoliosPorEmpleado As Object
@@ -145,6 +156,7 @@ Private mIdentidadNomina As String
 Private m_CFDIGeneracionFallida As Boolean
 
 Private mCFDIListaParaCopiar As Boolean
+Private mRutaSelloPlantilla As String
 Private mCFDIUltimaFila As Long
     
 Public Sub IniCols()
@@ -279,8 +291,9 @@ Private Sub EdQui_Click()
 End Sub
 
 Private Sub Excel_Click()
+    If Not AutorizarSalidaPlantilla() Then Exit Sub
     If Exportar_Excel(App.Path & "\libro1.xls", NOMCF) Then
-        MsgBox " Datos exportados en " & App.Path, vbInformation
+        MsgBox "Datos exportados en " & App.Path, vbInformation
     End If
 End Sub
 
@@ -393,6 +406,14 @@ Private Sub Form_Load()
 
     On Error GoTo ErrorGeneracionCFDI
 
+    Dim detalleSello As String
+    
+    mRutaSelloPlantilla = Trim$(g_RutaNominaCFDI2026)
+    
+    If Not PuedeModificarNomina5Dias(mRutaSelloPlantilla, detalleSello) Then
+        Err.Raise vbObjectError + 5400, "NOMCF2.Form_Load", detalleSello
+    End If
+    
     IniCols
     
     Close 10
@@ -432,8 +453,7 @@ ERRORDEPAGO:
             MsgBox "LA CLAVE NO EXISTE"
             GoTo ERRORDEPAGO
     End Select
-    
-    Reg_Patr = InputBox("Registro Patronal Imss ", "CFDI NOMINA", EmpCFDI.RegPatr)
+       
     EntradaDATOS = "Riesgo Patronal(utiliza la clave numerica)" & Chr(13) & "1" & Chr(9) & "CLASE I" & Chr(13) & "2" & Chr(9) & "CLASE II" & Chr(13) & "3" & Chr(9) & "CLASE III" & Chr(13) & "4" & Chr(9) & "CLASE IV" & Chr(13) & "5" & Chr(9) & "CLASE V" & Chr(13)
 
 DENUEVO:
@@ -525,38 +545,33 @@ DENUEVO:
     
     'Verificar todos los registros antes de guardar el ultimo folio generado.
     ValidarCamposPrioritariosCFDI GridOrigenCFDI, ultimaFila
-        
-    'Guardar la relacion temporal empleado-folio. Se realiza solamente tras validar la plantilla.
+    
+    'Comprobar nuevamente el plazo antes de confirmar la generacion de las plantillas.
+    
+    If Not PuedeModificarNomina5Dias(mRutaSelloPlantilla, detalleSello) Then
+        Err.Raise vbObjectError + 5401, "NOMCF2.Form_Load", detalleSello
+    End If
+    
     GuardarFoliosTemporales
     
 FinGeneracionCFDI:
-        
-    'Conservar el mecanismo original EMP_CFDI.DNO. Guardar el mayor consecutivo alcanzado.
     EmpCFDI.Folio = mFolioSiguiente
     Put 10, 1, EmpCFDI
 
     Close 10
     Close 7, 9
-        '=========================================================
-    ' VALIDACION DE SALARIOS EN EL GRID CFDI
-    '=========================================================
-    
-    
-    'Para nuevas liquidaciones y finiquitos, el SDI ya fue obtenido de personal.integrado.
-    'No sobrescribirlo con C:\salarioDI\Archivo.cg.
-    'Conservar el comportamiento existente para nominas ordinarias y formatos anteriores.
     
     If Not EsSeparacionNueva() Then
-        SDI_Click 0
         For fila = 1 To mCFDIUltimaFila
             If IsNumeric(NOMCF.TextMatrix(fila, 56)) And IsNumeric(NOMCF.TextMatrix(fila, 58)) Then
-                If CDbl(NOMCF.TextMatrix(fila, 56)) >= CDbl(NOMCF.TextMatrix(fila, 58)) Then
+                If CDbl(NOMCF.TextMatrix(fila, 56)) <> CDbl(NOMCF.TextMatrix(fila, 58)) Then
+
                     pintarRojo fila
                 End If
             End If
         Next fila
     End If
-    'La plantilla ya fue generada y validada. Las asignaciones temporales de folios y el consecutivo general ya fueron guardados.
+    
     mCFDIListaParaCopiar = True
     
 Exit Sub
@@ -708,37 +723,50 @@ If Me.WindowState <> 1 Then
 End Sub
 
 Private Sub NCfEdCop_Click()
-    Dim i As Long, f As Long
-    Dim Temporal1 As String
-    Dim r1 As Long, r2 As Long, C1 As Long, C2 As Long
-    
+    Dim f As Long
+    Dim c As Long
+    Dim r1 As Long
+    Dim r2 As Long
+    Dim C1 As Long
+    Dim C2 As Long
+
+    Dim contenido As String
+    Dim lineas() As String
+    Dim celdas() As String
+
+    On Error GoTo ErrorCopiado
+    If Not AutorizarSalidaPlantilla() Then Exit Sub
     If Not mCFDIListaParaCopiar Then
         MsgBox "La plantilla CFDI no esta lista.", vbExclamation, "CFDI"
         Exit Sub
     End If
-
+    
     r1 = IIf(NOMCF.Row < NOMCF.RowSel, NOMCF.Row, NOMCF.RowSel)
-    r2 = IIf(NOMCF.Row < NOMCF.RowSel, NOMCF.RowSel, NOMCF.Row)
+    r2 = IIf(NOMCF.Row > NOMCF.RowSel, NOMCF.Row, NOMCF.RowSel)
     C1 = IIf(NOMCF.col < NOMCF.ColSel, NOMCF.col, NOMCF.ColSel)
-    C2 = IIf(NOMCF.col < NOMCF.ColSel, NOMCF.ColSel, NOMCF.col)
+    C2 = IIf(NOMCF.col > NOMCF.ColSel, NOMCF.col, NOMCF.ColSel)
 
-    For i = r1 To r2
-        For f = C1 To C2
-            Temporal1 = Temporal1 & TxtCelda(f, NOMCF.TextMatrix(i, f))
-            If f < C2 Then Temporal1 = Temporal1 & vbTab
-        Next f
-        Temporal1 = Temporal1 & vbCrLf
-    Next i
+    ReDim lineas(0 To r2 - r1)
+    ReDim celdas(0 To C2 - C1)
 
-    CopiarAlPortapapeles Temporal1
+    For f = r1 To r2
+        For c = C1 To C2
+            celdas(c - C1) = NOMCF.TextMatrix(f, c)
+        Next c
+        lineas(f - r1) = Join(celdas, vbTab)
+    Next f
+    contenido = Join(lineas, vbCrLf) & vbCrLf
+    CopiarAlPortapapeles contenido
+    Exit Sub
+ErrorCopiado:
+    MsgBox "No se pudo copiar la seleccion." & vbCrLf & Err.Number & ": " & Err.Description, vbExclamation, "CFDI"
 End Sub
+
 Private Sub LTXT1_Change()
     NOMCF.Text = LTXT1.Text
 End Sub
 
 Private Sub NCFEDPRIM_Click()
-    'Primera plantilla: indices 0 a 97.
-    '98 columnas.
     CopiarRangoPlantillaCFDI 0, 97, True
 End Sub
 
@@ -1585,24 +1613,11 @@ End If
         NOMCF2.NOMCF.TextMatrix(I7, 294) = Format(0, "#,##0.00")
     '193 BANDERA
         NOMCF2.NOMCF.TextMatrix(I7, 295) = 1
-        
-    '=========================================================
-    ' BLINDAJE FINAL P054 / P055
-    '=========================================================
 
     NOMCF2.NOMCF.TextMatrix(I7, 70) = "0.00"
     NOMCF2.NOMCF.TextMatrix(I7, 71) = "0.00"
     NOMCF2.NOMCF.TextMatrix(I7, 72) = "0.00"
     NOMCF2.NOMCF.TextMatrix(I7, 73) = "0.00"
-
-    
-    '=========================================================
-    ' MAPEO FINAL SEGUN LA MODALIDAD ESPECIAL
-    '
-    ' Se ejecuta despues del llenado general del CFDI.
-    ' Evita que las asignaciones antiguas vuelvan
-    ' a sobrescribir los destinos corregidos.
-    '=========================================================
 
     Select Case g_TipoNominaActiva
         Case tnAguinaldo
@@ -1610,59 +1625,16 @@ End If
 
         Case tnPTU, tnBonoPremio
             AplicarMapeoPTUBonoCFDI GridOrigen
-
     End Select
-
     Exit Sub
-
     
 ErrorHandler:
-
-    Debug.Print "=================================="
-    Debug.Print "ERROR EN MAPEO CFDI"
-    Debug.Print "Empleado: "; NumerodePersonal
-    Debug.Print "Fila: "; I7
-    Debug.Print "Tipo de nomina: "; g_TipoNominaActiva
-    Debug.Print "Error: "; Err.Number
-    Debug.Print "Descripcion: "; Err.Description
-    Debug.Print "=================================="
-
-    '=========================================================
-    ' PROPAGAR ERRORES DE NOMINAS ESPECIALES
-    '
-    ' Aguinaldo, PTU y Bono utilizan mapeo controlado.
-    '
-    ' Si una cantidad no coincide o se encuentra
-    ' en una columna incorrecta, se impide copiar
-    ' una plantilla CFDI incompleta.
-    '=========================================================
-
     Select Case g_TipoNominaActiva
-
         Case tnAguinaldo, tnPTU, tnBonoPremio
-
-            Debug.Print "ERROR CFDI ESPECIAL"
-            Debug.Print "Empleado: "; NumerodePersonal
-            Debug.Print "Tipo: "; g_TipoNominaActiva
-            Debug.Print "Numero de error: "; Err.Number
-            Debug.Print "Descripcion: "; Err.Description
-
             Err.Raise Err.Number, "NOMCF2.MdAbr_1_ESPECIAL", Err.Description
-
     End Select
-
-
 End Sub
 
-'==========================================================================
-' NOMCF2 - Solo nueva Liquidacion / Finiquito formato 2026.
-' NO cambia el CFDI de nominas normales, PTU, Aguinaldo ni legacy.
-'
-' PRECAUCION FISCAL: distribucion de Perc.exenta automatica por prioridad
-' Antigua prioridad: Prima Antiguedad, Indemnizacion; luego Aguinaldo,
-' Prima Vacacional y Otras. Es una regla TECNICA de pruebas, NO una
-' determinacion fiscal certificada. Revisar antes de timbrar.
-'==========================================================================
 Private Function LeerCFDINueva(ByVal gr As Object, ByVal col As Long) As Currency
     Dim valor As String
     If col < 0 Then Exit Function
@@ -1684,83 +1656,6 @@ Private Function MenorCFDI(ByVal x As Currency, ByVal y As Currency) As Currency
     End If
 End Function
 
-Private Sub CapturarDesgloseExentoSeparacionCFDI(ByVal totalExento As Currency, ByVal brutoAntig As Currency, ByVal brutoIndem As Currency, ByVal brutoAgui As Currency, ByVal brutoPV As Currency, ByVal brutoOtras As Currency, _
-    ByRef exAntig As Currency, ByRef exIndem As Currency, ByRef exAgui As Currency, ByRef exPV As Currency, ByRef exOtras As Currency)
-
-    Dim limites(0 To 4) As Currency
-    Dim importes(0 To 4) As Currency
-    Dim respuesta As String
-    Dim partes() As String
-    Dim mensaje As String
-    Dim suma As Currency
-    Dim n As Integer
-
-    'Reiniciar el desglose de este empleado.
-    exAntig = 0
-    exIndem = 0
-    exAgui = 0
-    exPV = 0
-    exOtras = 0
-
-    If totalExento < 0 Then
-        Err.Raise vbObjectError + 5430, "CapturarDesgloseExentoSeparacionCFDI", "La percepcion exenta no puede ser negativa."
-    End If
-
-    If totalExento = 0 Then Exit Sub
-
-    limites(0) = brutoAntig
-    limites(1) = brutoIndem
-    limites(2) = brutoAgui
-    limites(3) = brutoPV
-    limites(4) = brutoOtras
-
-    mensaje = "Empleado " & CStr(NumerodePersonal) & vbCrLf & "Total exento capturado: " & Format$(totalExento, "#,##0.00") & vbCrLf & vbCrLf & "Indique el desglose fiscal confirmado " & _
-        "por el contador en este orden:" & vbCrLf & "1. Prima antiguedad (max. " & Format$(brutoAntig, "#,##0.00") & ")" & vbCrLf & "2. Indemnizacion (max. " & Format$(brutoIndem, "#,##0.00") & ")" & vbCrLf & _
-        "3. Aguinaldo (max. " & Format$(brutoAgui, "#,##0.00") & ")" & vbCrLf & "4. Prima vacacional (max. " & Format$(brutoPV, "#,##0.00") & ")" & vbCrLf & "5. Otras (max. " & Format$(brutoOtras, "#,##0.00") & ")" & vbCrLf & vbCrLf & _
-        "Escriba cinco importes separados por punto y coma." & vbCrLf & "Ejemplo de formato: 0;0;0;500;0" & vbCrLf & vbCrLf & "La suma debe ser exactamente " & Format$(totalExento, "#,##0.00")
-
-    respuesta = InputBox$(mensaje, "Desglose exento CFDI", "0;0;0;0;0")
-
-    If Len(Trim$(respuesta)) = 0 Then
-        Err.Raise vbObjectError + 5431, "CapturarDesgloseExentoSeparacionCFDI", "Se cancelo el desglose exento del empleado " & CStr(NumerodePersonal)
-    End If
-
-    partes = Split(respuesta, ";")
-
-    If UBound(partes) <> 4 Then
-        Err.Raise vbObjectError + 5432, "CapturarDesgloseExentoSeparacionCFDI", "Debe indicar exactamente cinco importes."
-    End If
-
-    suma = 0
-
-    For n = 0 To 4
-
-        If Not IsNumeric(Trim$(partes(n))) Then
-            Err.Raise vbObjectError + 5433, "CapturarDesgloseExentoSeparacionCFDI", "Importe exento no numerico en posicion " & CStr(n + 1)
-        End If
-
-        importes(n) = CCur(Trim$(partes(n)))
-
-        If importes(n) < 0 Or importes(n) > limites(n) Then
-            Err.Raise vbObjectError + 5434, "CapturarDesgloseExentoSeparacionCFDI", "El exento de la posicion " & CStr(n + 1) & " excede su concepto o es negativo."
-        End If
-
-        suma = suma + importes(n)
-
-    Next n
-
-    If suma <> totalExento Then
-        Err.Raise vbObjectError + 5435, "CapturarDesgloseExentoSeparacionCFDI", "El desglose exento no coincide con los " & Format$(totalExento, "#,##0.00") & " capturados en la nomina."
-    End If
-
-    exAntig = importes(0)
-    exIndem = importes(1)
-    exAgui = importes(2)
-    exPV = importes(3)
-    exOtras = importes(4)
-
-End Sub
-
 Private Sub MdAbr_1SeparacionNueva()
     On Error GoTo ErrorNueva
 
@@ -1781,6 +1676,8 @@ Private Sub MdAbr_1SeparacionNueva()
     Dim sepTotal As Currency
     Dim totalSeparacion As Currency
     Dim verificacion As Currency
+    Dim exAguinaldoGuardado As Currency
+    Dim exPrimaGuardado As Currency
 
     If OrigenCFDI = 1 Then
         Set GridOrigen = FormViewer.ConNom1
@@ -1807,31 +1704,52 @@ Private Sub MdAbr_1SeparacionNueva()
     brutoIndem = LeerCFDINueva(GridOrigen, C_LQ_INDEMN)
     brutoBono = LeerCFDINueva(GridOrigen, C_LQ_BONO)
     brutoOtras = LeerCFDINueva(GridOrigen, C_OTRAS)
-
-    ' Regla automatica de DESGLOSE en memoria. Se conserva el exento que capturo el contador, sin recalcularlo ni duplicar ingresos.
     
-'Desglose fiscal de percepciones exentas.
-'
-'No distribuir automaticamente por prioridad.
-'Conservar el total capturado y solicitar su
-'asignacion real por concepto al contador.
-'
-'No modificar los importes de Form8 ni el NOM.
+    ObtenerAuxiliaresExentosCFDI GridOrigen, I7, exAguinaldoGuardado, exPrimaGuardado
+    brutoAguinaldo = brutoAguinaldo + exAguinaldoGuardado
+    brutoPrimaVac = brutoPrimaVac + exPrimaGuardado
+    
+    exAntig = 0
+    exIndem = 0
+    exAgui = exAguinaldoGuardado
+    exPV = exPrimaGuardado
+    exOtras = 0
 
-CapturarDesgloseExentoSeparacionCFDI _
-    CCur(t_ext), _
-    brutoAntig, _
-    brutoIndem, _
-    brutoAguinaldo, _
-    brutoPrimaVac, _
-    brutoOtras, _
-    exAntig, _
-    exIndem, _
-    exAgui, _
-    exPV, _
-    exOtras
+    'Validar los auxiliares ya registrados.
+    If exAgui < 0 Or exPV < 0 Then
+        Err.Raise vbObjectError + 5908, "MdAbr_1SeparacionNueva", "Se encontraron exentos auxiliares negativos."
+    End If
 
+    If exAgui > brutoAguinaldo Or exPV > brutoPrimaVac Then
+        Err.Raise vbObjectError + 5909, "MdAbr_1SeparacionNueva", "Los exentos guardados superan sus conceptos del empleado " & CStr(NumerodePersonal)
+    End If
 
+    'El total exento incluye los dos auxiliares.
+    exentoRestante = CCur(t_ext) - exAgui - exPV
+
+    If exentoRestante < 0 Then
+        Err.Raise vbObjectError + 5910, "MdAbr_1SeparacionNueva", "Los auxiliares exentos superan el total exento capturado del empleado " & CStr(NumerodePersonal)
+    End If
+
+    If exentoRestante > 0 Then
+        exAntig = MenorCFDI(exentoRestante, brutoAntig)
+        exentoRestante = exentoRestante - exAntig
+    End If
+
+    If exentoRestante > 0 Then
+        exIndem = MenorCFDI(exentoRestante, brutoIndem)
+        exentoRestante = exentoRestante - exIndem
+    End If
+
+    If exentoRestante > 0 Then
+        Err.Raise vbObjectError + 5911, "MdAbr_1SeparacionNueva", "El empleado " & CStr(NumerodePersonal) & " tiene un exento sin concepto identificable: $" & Format$(exentoRestante, "#,##0.00")
+    End If
+    
+    If exAgui <> exAguinaldoGuardado Or exPV <> exPrimaGuardado Then
+        Err.Raise vbObjectError + 5907, "MdAbr_1SeparacionNueva", "El desglose del CFDI no coincide con los exentos guardados para Aguinaldo y Prima Vacacional del empleado " & CStr(NumerodePersonal) & "." & vbCrLf & _
+            "Aguinaldo exento: " & Format$(exAguinaldoGuardado, "#,##0.00") & vbCrLf & "Prima Vacacional exenta: " & Format$(exPrimaGuardado, "#,##0.00")
+    End If
+    
     totalSeparacion = brutoComp + brutoAntig + brutoIndem
     sepTotal = totalSeparacion
 
@@ -2156,23 +2074,15 @@ Private Function CopiarAlPortapapeles(ByVal texto As String) As Boolean
     MsgBox "No se pudo acceder al portapapeles. Intenta de nuevo.", vbExclamation
 End Function
 
-' Columnas de la plantilla 1 que deben conservarse como TEXTO (ceros a la izquierda)
 Private Function EsColTexto(ByVal c As Long) As Boolean
     Select Case c
         Case 8, 37, 38, 42, 48, 49
-            ' 8=CP, 37=NUMCTAPAG, 38=REGISTROPATRONAL,
-            ' 42=NUMSEGURIDADSOCIAL, 48=CLABE, 49=BANCO
             EsColTexto = True
     End Select
 End Function
 
-' Antepone apostrofo para que Excel lo trate como texto al pegar
 Private Function TxtCelda(ByVal c As Long, ByVal v As String) As String
-    If EsColTexto(c) And Len(v) > 0 Then
-        TxtCelda = "'" & v
-    Else
-        TxtCelda = v
-    End If
+    TxtCelda = v
 End Function
 
 Private Function AntiguedadSemanasCFDI(ByVal fechaAltaTexto As String, ByVal fechaCorte As Date) As String
@@ -2453,7 +2363,7 @@ Private Function LeerFoliosTemporales(ByVal identidad As String, ByVal serieActu
     Dim serieGuardada As String
     Dim linea As String
     Dim partes() As String
-    Dim Empleado As Long
+    Dim empleado As Long
     Dim folioLeido As Long
     Dim foliosEncontrados As Object
     Dim numeroError As Long
@@ -2504,14 +2414,14 @@ Private Function LeerFoliosTemporales(ByVal identidad As String, ByVal serieActu
             Err.Raise vbObjectError + 5403, , "Empleado o folio no numerico."
         End If
 
-        Empleado = CLng(partes(0))
+        empleado = CLng(partes(0))
         folioLeido = CLng(partes(1))
 
-        If Empleado <= 0 Or folioLeido <= 0 Then
+        If empleado <= 0 Or folioLeido <= 0 Then
             Err.Raise vbObjectError + 5404, , "Empleado o folio fuera de rango."
         End If
 
-        If mFoliosPorEmpleado.Exists(CStr(Empleado)) Then
+        If mFoliosPorEmpleado.Exists(CStr(empleado)) Then
             Err.Raise vbObjectError + 5405, , "Empleado duplicado en folios temporales."
         End If
 
@@ -2519,7 +2429,7 @@ Private Function LeerFoliosTemporales(ByVal identidad As String, ByVal serieActu
             Err.Raise vbObjectError + 5406, , "Folio duplicado en archivo temporal."
         End If
 
-        mFoliosPorEmpleado.Add CStr(Empleado), folioLeido
+        mFoliosPorEmpleado.Add CStr(empleado), folioLeido
         foliosEncontrados.Add CStr(folioLeido), True
 
     Loop
@@ -2549,7 +2459,7 @@ End Function
 Private Sub PrepararFoliosTemporales( _
     ByVal folioAnterior As Long)
 
-    Dim Clave As Variant
+    Dim clave As Variant
     Dim respuesta As VbMsgBoxResult
 
     Set mFoliosPorEmpleado = CreateObject("Scripting.Dictionary")
@@ -2575,14 +2485,14 @@ Private Sub PrepararFoliosTemporales( _
         End If
 
         'Nunca consumir un folio ya reservado.
-        For Each Clave In mFoliosPorEmpleado.Keys
+        For Each clave In mFoliosPorEmpleado.Keys
 
-            If CLng(mFoliosPorEmpleado(Clave)) > mFolioSiguiente Then
-                mFolioSiguiente = CLng(mFoliosPorEmpleado(Clave))
+            If CLng(mFoliosPorEmpleado(clave)) > mFolioSiguiente Then
+                mFolioSiguiente = CLng(mFoliosPorEmpleado(clave))
 
             End If
 
-        Next Clave
+        Next clave
 
     End If
 
@@ -2595,19 +2505,19 @@ End Sub
 Private Sub AsignarFolioEmpleadoCFDI( _
     ByVal numeroEmpleado As Long)
 
-    Dim Clave As String
+    Dim clave As String
 
-    Clave = CStr(numeroEmpleado)
+    clave = CStr(numeroEmpleado)
 
-    If mEmpleadosProcesados.Exists(Clave) Then
-        Err.Raise vbObjectError + 5408, "AsignarFolioEmpleadoCFDI", "Empleado duplicado en la plantilla: " & Clave
+    If mEmpleadosProcesados.Exists(clave) Then
+        Err.Raise vbObjectError + 5408, "AsignarFolioEmpleadoCFDI", "Empleado duplicado en la plantilla: " & clave
     End If
 
-    mEmpleadosProcesados.Add Clave, True
-    If mFoliosPorEmpleado.Exists(Clave) Then
+    mEmpleadosProcesados.Add clave, True
+    If mFoliosPorEmpleado.Exists(clave) Then
 
         'Recuperar folio previamente reservado.
-        Folio = CLng(mFoliosPorEmpleado(Clave))
+        Folio = CLng(mFoliosPorEmpleado(clave))
 
     Else
         'Empleado nuevo: asignar el siguiente.
@@ -2618,7 +2528,7 @@ Private Sub AsignarFolioEmpleadoCFDI( _
         mFolioSiguiente = mFolioSiguiente + 1
         Folio = mFolioSiguiente
 
-        mFoliosPorEmpleado.Add Clave, Folio
+        mFoliosPorEmpleado.Add clave, Folio
 
     End If
 
@@ -2630,7 +2540,7 @@ End Sub
 Private Sub GuardarFoliosTemporales()
 
     Dim n As Integer
-    Dim Clave As Variant
+    Dim clave As Variant
     Dim numeroError As Long
     Dim descripcionError As String
 
@@ -2656,10 +2566,10 @@ Private Sub GuardarFoliosTemporales()
     Print #n, mIdentidadNomina
     Print #n, UCase$(Trim$(serie))
 
-    For Each Clave In mFoliosPorEmpleado.Keys
-        Print #n, CStr(Clave) & vbTab & CStr(mFoliosPorEmpleado(Clave))
+    For Each clave In mFoliosPorEmpleado.Keys
+        Print #n, CStr(clave) & vbTab & CStr(mFoliosPorEmpleado(clave))
 
-    Next Clave
+    Next clave
 
     Close #n
     Exit Sub
@@ -2677,88 +2587,46 @@ ErrorGuardado:
 
 End Sub
 
-
-'===========================================================
-' COPIADO SEGURO DE PLANTILLAS CFDI
-'===========================================================
 Private Sub CopiarRangoPlantillaCFDI(ByVal columnaInicial As Long, ByVal columnaFinal As Long, ByVal conservarTexto As Boolean)
-
-    Dim i As Long
+    Dim f As Long
     Dim c As Long
-    Dim empleados As Long
     Dim contenido As String
-    Dim linea As String
-    Dim valor As String
+    Dim lineas() As String
+    Dim celdas() As String
 
     On Error GoTo ErrorCopiado
-
+    If Not AutorizarSalidaPlantilla() Then Exit Sub
     If Not mCFDIListaParaCopiar Then
-        Err.Raise vbObjectError + 5420, "CopiarRangoPlantillaCFDI", "La plantilla CFDI no esta lista para copiar."
-
+        MsgBox "La plantilla CFDI no esta lista para copiar.", vbExclamation, "CFDI"
+        Exit Sub
     End If
-
     If NOMCF.Cols <> 296 Then
-        Err.Raise vbObjectError + 5421, "CopiarRangoPlantillaCFDI", "La plantilla debe contener 296 columnas."
-
+        MsgBox "La plantilla debe contener 296 columnas.", vbExclamation, "CFDI"
+        Exit Sub
     End If
-
-    If mCFDIUltimaFila < 1 Or _
-       mCFDIUltimaFila >= NOMCF.Rows Then
-
-        Err.Raise vbObjectError + 5422, "CopiarRangoPlantillaCFDI", "El numero de filas CFDI no es valido."
+    If mCFDIUltimaFila < 1 Or mCFDIUltimaFila >= NOMCF.Rows Then
+        MsgBox "No existen filas validas para copiar.", vbExclamation, "CFDI"
+        Exit Sub
     End If
-
-    Screen.MousePointer = vbHourglass
-
-    contenido = ""
-    empleados = 0
-
-    For i = 1 To mCFDIUltimaFila
-
-        'Solo copiar empleados que tengan CFDI generado.
-        If Len(Trim$(NOMCF.TextMatrix(i, 0))) > 0 Then
-            If Not IsNumeric(NOMCF.TextMatrix(i, 39)) Then
-                Err.Raise vbObjectError + 5423, "CopiarRangoPlantillaCFDI", "Numero de empleado invalido en fila " & CStr(i)
-
-            End If
-
-            empleados = empleados + 1
-            linea = ""
-
-            For c = columnaInicial To columnaFinal
-
-                valor = NOMCF.TextMatrix(i, c)
-
-                If conservarTexto Then
-                    valor = TxtCelda(c, valor)
-                End If
-
-                linea = linea & valor
-
-                If c < columnaFinal Then
-                    linea = linea & vbTab
-                End If
-
-            Next c
-            contenido = contenido & linea & vbCrLf
-
-        End If
-    Next i
-
-    If empleados = 0 Then
-        Err.Raise vbObjectError + 5424, "CopiarRangoPlantillaCFDI", "No existen empleados para copiar."
+    If columnaInicial < 0 Or columnaFinal >= NOMCF.Cols Or columnaInicial > columnaFinal Then
+        MsgBox "El rango de columnas no es valido.", vbExclamation, "CFDI"
+        Exit Sub
     End If
+    
+    ReDim lineas(0 To mCFDIUltimaFila - 1)
+    ReDim celdas(0 To columnaFinal - columnaInicial)
 
-    'Conservar el mecanismo existente de portapapeles.
-    Call CopiarAlPortapapeles(contenido)
-    Screen.MousePointer = vbDefault
+    For f = 1 To mCFDIUltimaFila
+        For c = columnaInicial To columnaFinal
+            celdas(c - columnaInicial) = NOMCF.TextMatrix(f, c)
+        Next c
+        lineas(f - 1) = Join(celdas, vbTab)
+    Next f
+    contenido = Join(lineas, vbCrLf) & vbCrLf
+    CopiarAlPortapapeles contenido
     Exit Sub
-
 ErrorCopiado:
-
-    Screen.MousePointer = vbDefault
-    MsgBox "No se pudo copiar la plantilla CFDI." & vbCrLf & "Error " & CStr(Err.Number) & ": " & Err.Description, vbCritical, "CFDI"
-
+    MsgBox "No se pudo copiar la plantilla CFDI." & vbCrLf & Err.Number & ": " & Err.Description, vbExclamation, "CFDI"
 End Sub
 
 Private Function NombresColumnasCFDI() As String()
@@ -3009,19 +2877,10 @@ Private Sub AplicarMapeoAguinaldoCFDI(ByVal gr As Object)
         .TextMatrix(I7, 92) = Format$(subc13, "#,##0.00")
 
     End With
-
-    '=========================================================
-    ' 6. VALIDAR QUE LAS PERCEPCIONES NO ESTEN DUPLICADAS
-    '
-    ' Solo se suman los destinos de percepcion
-    ' utilizados por AGUINALDO.
-    '=========================================================
-
+    
     With NOMCF2.NOMCF
-
         totalMapeado = CCur(.TextMatrix(I7, 99)) + CCur(.TextMatrix(I7, 100)) + CCur(.TextMatrix(I7, 101)) + CCur(.TextMatrix(I7, 126)) + CCur(.TextMatrix(I7, 148))
         exentoMapeado = CCur(.TextMatrix(I7, 101))
-
     End With
 
     gravadoMapeado = totalMapeado - exentoMapeado
@@ -3061,42 +2920,17 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
     Dim gravadoMapeado As Currency
     Dim exentoMapeado As Currency
 
-    '=========================================================
-    ' 1. VALIDAR LA MODALIDAD
-    '=========================================================
-
-    If g_TipoNominaActiva <> tnPTU And _
-       g_TipoNominaActiva <> tnBonoPremio Then
+    If g_TipoNominaActiva <> tnPTU And g_TipoNominaActiva <> tnBonoPremio Then
 
         Exit Sub
 
     End If
-
-    '=========================================================
-    ' 2. OBTENER LOS TOTALES YA PREPARADOS POR reng()
-    '
-    ' No recalcular ISR, PTU, exenciones ni deducciones.
-    '=========================================================
 
     totalPercepciones = t_per
     totalOtrosPagos = sub13
 
     subtotalCFDI = totalPercepciones + totalOtrosPagos
     totalCFDI = subtotalCFDI - t_ded
-
-    '=========================================================
-    ' 3. PLANTILLA 1 - TOTALES
-    '
-    ' 15 TOTAL
-    ' 16 SUBTOTAL
-    ' 17 DESCUENTO
-    ' 18 TOTALGRAVADOPERCEPCIONES
-    ' 19 TOTALEXENTOPERCEPCIONES
-    ' 20 TOTALPERCEPCIONES
-    ' 21 TOTALDEDUCCIONES
-    ' 22 TOTALOTROSPAGOS
-    ' 23 TOTALSUELDOS
-    '=========================================================
 
     With NOMCF2.NOMCF
         .TextMatrix(I7, 15) = Format$(totalCFDI, "#,##0.00")
@@ -3122,16 +2956,6 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
         .TextMatrix(I7, 29) = Format$(subtotalCFDI, "#,##0.00")
 
     End With
-
-    '=========================================================
-    ' 4. PLANTILLA 2 - LIMPIAR CONCEPTOS NO APLICABLES
-    '
-    ' Solo los conceptos de PTU o BONO pueden
-    ' contener una percepcion monetaria.
-    '
-    ' No modificar los encabezados del grid.
-    '=========================================================
-
     With NOMCF2.NOMCF
 
         'P001G - Sueldo
@@ -3163,26 +2987,8 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
 
     End With
 
-    '=========================================================
-    ' 5. MAPEAR LA PERCEPCION CORRESPONDIENTE
-    '=========================================================
-
     Select Case g_TipoNominaActiva
-
         Case tnPTU
-
-            '-------------------------------------------------
-            ' PTU
-            '
-            ' Captura:
-            '   C_CONC6  = PTU gravada
-            '   C_EXENTA = PTU exenta
-            '
-            ' Plantilla 2:
-            '   102 = P003G
-            '   103 = P003E
-            '-------------------------------------------------
-
             importeGravado = ptu_1
             importeExento = ptu_2
 
@@ -3190,21 +2996,7 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
             NOMCF2.NOMCF.TextMatrix(I7, 103) = Format$(importeExento, "#,##0.00")
 
         Case tnBonoPremio
-
-            '-------------------------------------------------
-            ' BONO GENERICO
-            '
-            ' Captura:
-            '   C_CONC7 = Bono gravado
-            '
-            ' Plantilla 2:
-            '   148 = P038G
-            '   149 = P038E, debe ser cero en 2026
-            '
-            ' Una exencion distinta de cero fue
-            ' rechazada previamente en rengPTUBonoCFDI.
-            '-------------------------------------------------
-
+        
             importeGravado = via7
             importeExento = 0
 
@@ -3212,13 +3004,6 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
             NOMCF2.NOMCF.TextMatrix(I7, 149) = "0.00"
 
     End Select
-
-    '=========================================================
-    ' 6. PLANTILLA 2 - DEDUCCIONES
-    '
-    ' Utilizar las cantidades originales del empleado.
-    '=========================================================
-
     With NOMCF2.NOMCF
 
         'D001 - IMSS
@@ -3247,12 +3032,6 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
 
     End With
 
-    '=========================================================
-    ' 7. VALIDAR EL CONCEPTO MAPEADO
-    '
-    ' Se comprueba la columna exacta de cada modalidad.
-    '=========================================================
-
     Select Case g_TipoNominaActiva
         Case tnPTU
             totalMapeado = importeGravado + importeExent
@@ -3266,29 +3045,38 @@ Private Sub AplicarMapeoPTUBonoCFDI(ByVal gr As Object)
 
     End Select
 
-    '=========================================================
-    ' 8. CONCILIAR CONTRA LOS TOTALES DE CAPTURA
-    '=========================================================
-
     If Abs(totalMapeado - t_per) > CCur(0.01) Then
         Err.Raise vbObjectError + 5820, "AplicarMapeoPTUBonoCFDI", "Las percepciones mapeadas no coinciden con el total del empleado " & CStr(NumerodePersonal)
-
     End If
-
     If Abs(gravadoMapeado - t_grav) > CCur(0.01) Then
         Err.Raise vbObjectError + 5821, "AplicarMapeoPTUBonoCFDI", "El gravado no coincide con la captura del empleado " & CStr(NumerodePersonal)
-
     End If
-
     If Abs(exentoMapeado - t_ext) > CCur(0.01) Then
         Err.Raise vbObjectError + 5822, "AplicarMapeoPTUBonoCFDI", "El exento no coincide con la captura del empleado " & CStr(NumerodePersonal)
-
     End If
-
     If Abs(totalCFDI - T_neto) > CCur(0.01) Then
         Err.Raise vbObjectError + 5823, "AplicarMapeoPTUBonoCFDI", "El total CFDI no coincide con el neto del empleado " & CStr(NumerodePersonal)
+    End If
+End Sub
 
+Private Function AutorizarSalidaPlantilla() As Boolean
+    Dim detalle As String
+    AutorizarSalidaPlantilla = False
+    If Not mCFDIListaParaCopiar Then
+        MsgBox "La plantilla CFDI no esta lista.", vbExclamation, "CFDI"
+        Exit Function
     End If
 
-End Sub
+    If Not PuedeModificarNomina5Dias(mRutaSelloPlantilla, detalle) Then
+
+        mCFDIListaParaCopiar = False
+
+        NCFED.Enabled = False
+        Excel.Enabled = False
+
+        MsgBox detalle & vbCrLf & vbCrLf & "No se permite copiar ni exportar las plantillas.", vbExclamation, "CFDI"
+        Exit Function
+    End If
+    AutorizarSalidaPlantilla = True
+End Function
 

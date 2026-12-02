@@ -735,6 +735,9 @@ Private Sub File1_KeyPress(KeyAscii As Integer)
 
     Dim numeroError As Long
     Dim descripcionError As String
+    Dim detalle As String
+    Dim puedeEditar As Boolean
+    Dim visor As FormViewer
 
     If KeyAscii <> vbKeyReturn Then Exit Sub
     KeyAscii = 0
@@ -760,17 +763,33 @@ Private Sub File1_KeyPress(KeyAscii As Integer)
         Exit Sub
     End If
 
-    Load Form8
-
-    If Not Form8.ProgramarEdicionDesdeVisor(rutaCompleta) Then
-        Exit Sub
+    AplicarTipoNomina rutaCompleta
+    puedeEditar = False
+    
+    If Not g_EspecialHistorica Then
+        puedeEditar = PuedeModificarNomina5Dias(rutaCompleta, detalle)
     End If
-
-    Form8.Show vbModal, Me
-
-    Unload Form8
+    
+    If puedeEditar Then
+        Load Form8
+        If Not Form8.ProgramarEdicionDesdeVisor(rutaCompleta) Then
+            Unload Form8
+            Exit Sub
+        End If
+    
+        Form8.Show vbModal, Me
+        Unload Form8
+    Else
+        Set visor = New FormViewer
+        Load visor
+        visor.MostrarSoloConsulta rutaCompleta, Me
+        Unload visor
+        Set visor = Nothing
+    End If
+    
     File1.Refresh
     ActualizarListaNominasAgrupadas
+    
     If Me.Visible And lstNominas.Visible Then
         lstNominas.SetFocus
     End If
