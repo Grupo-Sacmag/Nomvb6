@@ -42,7 +42,7 @@ Type antnom
 End Type
 
 Public NomAnterior As antnom
-Public nom_com As nomco, Arch1 As String * 20, ArchAnterior, Arch1Anterior
+Public nom_com As nomco, Arch1 As String, ArchAnterior, Arch1Anterior
 Public formajte As ajform, cmaj, QUIN As Integer, Arch$
 
 Sub apeajte()
@@ -96,3 +96,4 @@ Sub archaj()
     Put 8, 1, formajte
 End Sub
 
+' comentario

@@ -1,48 +1,98 @@
 VERSION 5.00
-Object = "{F9043C88-F6F2-101A-A3C9-08002B2F49FB}#1.2#0"; "ComDlg32.OCX"
 Object = "{5E9E78A0-531B-11CF-91F6-C2863C385E30}#1.0#0"; "MSFLXGRD.OCX"
 Object = "{831FDD16-0C5C-11D2-A9FC-0000F8754DA1}#2.0#0"; "MSCOMCTL.OCX"
 Begin VB.Form FormViewer 
    Caption         =   "Visualizador de Nomina Histórica"
-   ClientHeight    =   8200
+   ClientHeight    =   8220
    ClientLeft      =   60
-   ClientTop       =   345
-   ClientWidth     =   12000
+   ClientTop       =   645
+   ClientWidth     =   17490
    LinkTopic       =   "FormViewer"
-   ScaleHeight     =   8200
-   ScaleWidth      =   12000
+   ScaleHeight     =   8220
+   ScaleWidth      =   17490
    StartUpPosition =   1  'CenterOwner
+   Begin VB.CommandButton CmdModificar 
+      Caption         =   "Modificar"
+      Height          =   375
+      Left            =   5040
+      TabIndex        =   9
+      Top             =   120
+      Visible         =   0   'False
+      Width           =   1935
+   End
+   Begin VB.CommandButton CmdLimpiarFiltro 
+      Caption         =   "Limpiar"
+      Height          =   375
+      Left            =   16320
+      TabIndex        =   8
+      Top             =   120
+      Width           =   1000
+   End
+   Begin VB.TextBox TxtBuscar 
+      Height          =   315
+      Left            =   13200
+      TabIndex        =   6
+      Text            =   "Text1"
+      Top             =   120
+      Width           =   3000
+   End
    Begin VB.CommandButton CmdCopyAll 
       Caption         =   "Copiar Todo"
       Height          =   375
       Left            =   120
       TabIndex        =   1
       Top             =   120
-      Width           =   1695
+      Width           =   1335
    End
    Begin VB.CommandButton CmdCopySel 
       Caption         =   "Copiar Selección"
       Height          =   375
-      Left            =   1920
+      Left            =   1680
       TabIndex        =   2
       Top             =   120
-      Width           =   1695
+      Width           =   1575
    End
    Begin VB.CommandButton CmdExit 
       Caption         =   "Regresar"
       Height          =   375
-      Left            =   3720
+      Left            =   3480
       TabIndex        =   3
       Top             =   120
-      Width           =   1695
+      Width           =   1335
+   End
+   Begin MSFlexGridLib.MSFlexGrid ConNom1 
+      Height          =   7200
+      Left            =   120
+      TabIndex        =   0
+      Top             =   600
+      Width           =   17265
+      _ExtentX        =   30454
+      _ExtentY        =   12700
+      _Version        =   393216
+      AllowUserResizing=   3
+   End
+   Begin MSComctlLib.ProgressBar ProgressBar1 
+      Height          =   255
+      Left            =   120
+      TabIndex        =   5
+      Top             =   7845
+      Visible         =   0   'False
+      Width           =   17265
+      _ExtentX        =   30454
+      _ExtentY        =   450
+      _Version        =   393216
+      Appearance      =   1
+   End
+   Begin VB.Label Label1 
+      Caption         =   "Buscar:"
+      Height          =   255
+      Left            =   12480
+      TabIndex        =   7
+      Top             =   240
+      Width           =   495
    End
    Begin VB.Label LblFile 
       Caption         =   "Archivo:"
-      Height          =   255
-      Left            =   5640
-      TabIndex        =   4
-      Top             =   180
-      Width           =   6200
       BeginProperty Font 
          Name            =   "Arial"
          Size            =   9
@@ -52,30 +102,47 @@ Begin VB.Form FormViewer
          Italic          =   0   'False
          Strikethrough   =   0   'False
       EndProperty
-   End
-   Begin MSFlexGridLib.MSFlexGrid ConNom1 
-      Height          =   7200
-      Left            =   120
-      TabIndex        =   0
-      Top             =   600
-      Width           =   11760
-      _ExtentX        =   20743
-      _ExtentY        =   12700
-      _Version        =   393216
-      FixedRows       =   1
-      AllowUserResizing=   3
-   End
-   Begin MSComctlLib.ProgressBar ProgressBar1 
       Height          =   255
-      Left            =   120
-      TabIndex        =   5
-      Top             =   7850
-      Visible         =   0   'False
-      Width           =   11760
-      _ExtentX        =   20743
-      _ExtentY        =   450
-      _Version        =   393216
-      Appearance      =   1
+      Left            =   7200
+      TabIndex        =   4
+      Top             =   120
+      Width           =   4995
+   End
+   Begin VB.Menu mnuOrdenar 
+      Caption         =   "Ordenar"
+      Begin VB.Menu mnuOrdenarID 
+         Caption         =   "Por ID"
+         Begin VB.Menu mnuIDDesc 
+            Caption         =   "Mayor a Menor"
+         End
+         Begin VB.Menu mnuIDAsc 
+            Caption         =   "Menor a Mayor"
+         End
+      End
+      Begin VB.Menu mnuOrdenarNombre 
+         Caption         =   "Por Nombre"
+         Begin VB.Menu mnuNombreAsc 
+            Caption         =   "A - Z"
+         End
+         Begin VB.Menu mnuNombreDesc 
+            Caption         =   "Z - A"
+         End
+      End
+   End
+   Begin VB.Menu mnuExcel 
+      Caption         =   "Excel"
+      Begin VB.Menu mnuExportarExcel 
+         Caption         =   "Exportar a Excel"
+      End
+   End
+   Begin VB.Menu mnuPortapapeles 
+      Caption         =   "Portapapeles"
+      Begin VB.Menu mnuCopiarTodo 
+         Caption         =   "Copiar todo"
+      End
+      Begin VB.Menu mnuCopiarSeleccion 
+         Caption         =   "Copiar selección"
+      End
    End
 End
 Attribute VB_Name = "FormViewer"
@@ -87,127 +154,436 @@ Dim N_ormal As Integer
 Dim diat As Double
 Dim Arch As String
 Dim Arch1 As String
+
 Dim Dm As Long
 Dim nm As Long
 Dim fi_nm As Long
 Dim limite As Long
 Dim renglon As Long
 
+Private cargandoNomina As Boolean
+
+Public CargaCorrecta As Boolean
+
+Private mRutaNominaVista As String
+Private mEsNuevaVersion As Boolean
+Private mTotalBnx As Long
+
+Private Const FILA_INICIO_DATOS As Long = 1
+Private Const COL_BUSQUEDA As Long = 1
+
+Private ordenAscendente As Boolean
+Private textoFiltro As String
+
+Private Const COL_ID As Long = 0
+Private Const COL_NOMBRE As Long = 1
+
+Private Sub CmdLimpiarFiltro_Click()
+
+    Dim i As Long
+    Dim ultimaFila As Long
+
+    If cargandoNomina Then Exit Sub
+
+    TxtBuscar.Text = ""
+    textoFiltro = ""
+
+    If ConNom1.Rows <= 1 Then Exit Sub
+
+    ultimaFila = limite
+
+    If ultimaFila > ConNom1.Rows - 2 Then
+        ultimaFila = ConNom1.Rows - 2
+    End If
+
+    If ultimaFila >= 1 Then
+
+        For i = FILA_INICIO_DATOS To ultimaFila
+
+            If Trim$(ConNom1.TextMatrix(i, COL_NOMBRE)) <> "" Then
+
+                ConNom1.RowHeight(i) = -1
+
+            Else
+
+                ConNom1.RowHeight(i) = 0
+
+            End If
+
+        Next i
+
+    End If
+
+    If limite + 1 >= 0 And limite + 1 < ConNom1.Rows Then
+        ConNom1.RowHeight(limite + 1) = -1
+    End If
+
+    If ConNom1.Rows > 1 Then
+        ConNom1.Row = 1
+        ConNom1.Col = 0
+    End If
+
+End Sub
+
 Private Sub Form_Load()
-    ' Asegurar que z1$ esté definido
-    If z1$ = "" Then z1$ = "###,###,##0.00"
+
+    cargandoNomina = True
+    CargaCorrecta = False
+
+    If z1$ = "" Then
+        z1$ = "###,###,##0.00"
+    End If
+
+    limite = 0
+    renglon = 0
+    nm = 0
+    fi_nm = 0
+    Dm = 0
+
+    textoFiltro = ""
+
+    TxtBuscar.Text = ""
+
+    ConNom1.SelectionMode = flexSelectionByRange
+    ConNom1.AllowUserResizing = flexResizeColumns
+
+    cargandoNomina = False
+
 End Sub
 
 Public Sub LoadPayroll(ByVal fName As String)
+
     On Error GoTo ErrorHandler
-    
+
     Dim nameOnly As String
-    nameOnly = fName
+    Dim pos As Long
+    Dim rutaBase As String
+
+    Dim r As Long
+    Dim yavas As Integer
+
+    Dim datosControl As ControlFechaNomina
+    Dim estadoControl As Integer
+    Dim fso As Object
+
+    Dim numeroError As Long
+    Dim descripcionError As String
+
+
+    '========================================================
+    ' INICIO DE CARGA
+    '========================================================
+    mRutaNominaVista = fName
+    mEsNuevaVersion = False
+    mTotalBnx = 0
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    CerrarArchivosVisor
     
-    Dim pos As Integer
+    '========================================================
+    ' REINICIAR ESTADO DE LA NOMINA ANTERIOR
+    '========================================================
+    limite = 0
+    renglon = 0
+
+    nm = 0
+    fi_nm = 0
+    Dm = 0
+
+    textoFiltro = ""
+    TxtBuscar.Text = ""
+
+    '========================================================
+    ' OBTENER NOMBRE Y RUTA
+    '========================================================
+    nameOnly = fName
+
     pos = InStrRev(fName, "\")
-    If pos > 0 Then nameOnly = Mid$(fName, pos + 1)
+
+    If pos > 0 Then
+        nameOnly = Mid$(fName, pos + 1)
+        rutaBase = Left$(fName, pos)
+    Else
+        rutaBase = CurDir$
+        If Right$(rutaBase, 1) <> "\" Then
+            rutaBase = rutaBase & "\"
+        End If
+    End If
     
     LblFile.Caption = "Archivo: " & nameOnly
+
+    '========================================================
+    ' VALIDAR NOMBRE
+    '========================================================
+    If Len(nameOnly) < 5 Then
+        MsgBox "El nombre del archivo de nómina no es válido.", vbExclamation, "Visor de nómina"
+        GoTo Salida
+    End If
+
+    '========================================================
+    ' ABRIR PERSONAL.DNO
+    '========================================================
+    Open rutaBase & "personal.dno" For Random Access Read As #2 Len = Len(personal)
     
-    ' Abrir archivo de personal para obtener el total de empleados (Dm)
-    Close 2
-    Open "personal.dno" For Random As 2 Len = Len(personal)
-    Dm = LOF(2) / Len(personal)
-    
-    If Dm <= 0 Then
-        MsgBox "No existe archivo de personal (personal.dno). No se puede abrir la nomina.", vbCritical, "Error"
-        Close 2
-        Exit Sub
+    If LOF(2) Mod Len(personal) <> 0 Then
+        Err.Raise vbObjectError + 702, "Visor de Nomina", "El archivo personal.dno tiene registros incompletos."
     End If
     
-    If IsNormalPayrollName(nameOnly) Then
-        N_ormal = 0
-        diat = 15 ' Valor por defecto para carga
+    Dm = LOF(2) / Len(personal)
+
+    If Dm <= 0 Then
+        MsgBox "No existe información válida en personal.dno." & vbCrLf & "No se puede abrir la nómina.", vbCritical, "Error"
+        GoTo Salida
+    End If
+
+    '========================================================
+    ' DETERMINAR NOMINA NORMAL / ESPECIAL
+    '========================================================
+
+    estadoControl = LeerControlNomina(fName, datosControl)
+    mEsNuevaVersion = (estadoControl = 1)
+    If mEsNuevaVersion Then
+        N_ormal = datosControl.Tipo
     Else
-        N_ormal = 1
+        'Nominas anteriores
+        If IsNormalPayrollName(nameOnly) Then
+            N_ormal = 0
+        Else
+            N_ormal = 1
+        End If
+    End If
+
+    If N_ormal = 0 Then
+        diat = 15
+    Else
         diat = 0
     End If
-    
-    Arch = nameOnly
-    Arch1 = Left$(nameOnly, Len(nameOnly) - 4) & ".cmp"
-    
-    Close 6
-    Close 12
-    Close 14
-    Close 8
-    
-    Open Arch For Random As 6 Len = Len(nomina)
-    nm = LOF(6) / Len(nomina)
-    
-    Open Arch1 For Random As 14 Len = Len(nom_com)
-    Open "bnxcla.dno" For Random As 12 Len = Len(Clbnx)
-    Open "maestro.dno" For Random As 8 Len = Len(maestro)
-    
-    If nm > 0 Then
-        If nm < Dm Then
-            fi_nm = Dm
-        Else
-            fi_nm = nm
-        End If
-        
-        ConNom1.Clear
-        define
-        
-        ConNom1.Rows = fi_nm + 2
-        limite = 0
-        renglon = 0
-        
-        ProgressBar1.Visible = True
-        ProgressBar1.Min = 0
-        ProgressBar1.Max = fi_nm
-        ProgressBar1.Value = 0
-        
-        Dim r As Long
-        Dim yavas As Integer
-        
-        For r = 1 To fi_nm
-            ProgressBar1.Value = r
-            Get #6, r, nomina
-            Get #2, r, personal
-            Get #8, r, maestro
-            Get #14, r, nom_com
-            
-            yavas = 0
-            verifica yavas
-            
-            If yavas > 0 Then
-                renglon = renglon + 1
-                ConNom1.Row = renglon
-                ConNom1.Col = 0
-                ConNom1.Text = Format(r, "#####")
-                limite = limite + 1
-                regtro = r
-                carganom
-            End If
-        Next r
-        
-        eliminacion
-        sumavert
-    Else
-        MsgBox "El archivo de nomina está vacío o no contiene registros.", vbInformation, "Visor de Nomina"
+
+    '========================================================
+    ' ARCHIVOS
+    '========================================================
+
+    Arch = fName
+
+    Arch1 = rutaBase & _
+            Left$(nameOnly, Len(nameOnly) - 4) & ".cmp"
+
+
+    '========================================================
+    ' ABRIR NOMINA
+    '========================================================
+
+    Open Arch For Random Access Read As #6 Len = Len(nomina)
+       
+    If LOF(6) Mod Len(nomina) <> 0 Then
+        Err.Raise vbObjectError + 703, "Visor de Nomina", "El archivo NOM contiene registros incompletos."
     End If
+
+    nm = LOF(6) / Len(nomina)
+
+
+    If nm <= 0 Then
+
+        MsgBox "El archivo de nómina está vacío o no contiene registros.", _
+               vbInformation, "Visor de Nómina"
+
+        GoTo Salida
+
+    End If
+
+
+    '========================================================
+    ' ABRIR ARCHIVOS AUXILIARES
+    '========================================================
     
+    'Cuenta bancaria opcional para consulta
+    If fso.FileExists(rutaBase & "bnxcla.dno") Then
+        Open rutaBase & "bnxcla.dno" For Random Access Read As #12 Len = Len(Clbnx)
+        mTotalBnx = LOF(12) \ Len(Clbnx)
+    End If
+    '========================================================
+    ' DETERMINAR NUMERO SEGURO DE REGISTROS
+    '========================================================
+    '
+    ' Solamente NOM y personal.dno son indispensables
+    ' para determinar hasta dónde se puede recorrer.
+    '
+    ' maestro y cmp se protegen individualmente.
+    '
+    '========================================================
+
+    If nm < Dm Then
+
+        fi_nm = nm
+
+    Else
+
+        fi_nm = Dm
+
+    End If
+
+
+    If fi_nm <= 0 Then
+
+        MsgBox "No existen registros compatibles entre la nómina " & _
+               "y personal.dno.", _
+               vbInformation, "Visor de Nómina"
+
+        GoTo Salida
+
+    End If
+
+
+    '========================================================
+    ' PREPARAR GRID COMPLETAMENTE DESDE CERO
+    '========================================================
+
+    ConNom1.Redraw = False
+
+    ConNom1.Clear
+
+    'Primero las columnas
+    ConNom1.Cols = 25
+
+    'Después las filas
+    ConNom1.Rows = fi_nm + 2
+
+    'Restablecer selección ANTES de trabajar
+    ConNom1.Row = 0
+    ConNom1.RowSel = 0
+
+    ConNom1.Col = 0
+    ConNom1.ColSel = 0
+
+    define
+
+    limite = 0
+    renglon = 0
+
+
+    '========================================================
+    ' PROGRESSBAR
+    '========================================================
+
+    ProgressBar1.Visible = True
+    ProgressBar1.Min = 0
+    ProgressBar1.Max = fi_nm
+    ProgressBar1.Value = 0
+
+
+    '========================================================
+    ' LEER REGISTROS
+    '========================================================
+    For r = 1 To fi_nm
+        ProgressBar1.Value = r
+        
+        '--------------------------------------------
+        ' NOMINA
+        '--------------------------------------------
+        Get #6, r, nomina
+
+        '--------------------------------------------
+        ' PERSONAL
+        '--------------------------------------------
+        Get #2, r, personal
+
+        '--------------------------------------------
+        ' VERIFICAR SI TIENE INFORMACION
+        '--------------------------------------------
+        yavas = 0
+        verifica yavas
+
+        If yavas > 0 Then
+            renglon = renglon + 1
+            If renglon >= ConNom1.Rows Then
+                ConNom1.Rows = renglon + 2
+            End If
+            ConNom1.Row = renglon
+            ConNom1.Col = 0
+            ConNom1.Text = Format$(r, "#####")
+            limite = limite + 1
+            regtro = r
+            carganom
+        End If
+    Next r
+
+    '========================================================
+    ' ELIMINAR REGISTROS SIN INFORMACION
+    '========================================================
+    eliminacion
+    ConNom1.Row = 0
+    ConNom1.RowSel = 0
+    ConNom1.Col = 0
+    ConNom1.ColSel = 0
+
+
+    '========================================================
+    ' AJUSTAR AL NUMERO REAL DE REGISTROS
+    '========================================================
+    If limite < 0 Then limite = 0
+    ConNom1.Rows = limite + 2
+
+    '========================================================
+    ' SUMAS
+    '========================================================
+    sumavert
+
+    '========================================================
+    ' DEJAR SELECCION EN UNA FILA VALIDA
+    '========================================================
+    If limite > 0 Then
+        ConNom1.Row = 1
+        ConNom1.RowSel = 1
+    Else
+        ConNom1.Row = 0
+        ConNom1.RowSel = 0
+    End If
+
+    ConNom1.Col = 0
+    ConNom1.ColSel = 0
+
+
+    '========================================================
+    ' FINALIZAR CORRECTAMENTE
+    '========================================================
+    ConNom1.Redraw = True
     ProgressBar1.Visible = False
-    Close 6
-    Close 14
-    Close 12
-    Close 8
-    Close 2
-    Exit Sub
+    CargaCorrecta = True
+
+    If mEsNuevaVersion And nm <= Dm Then
+        CmdModificar.Visible = NominaPuedeModificarse(mRutaNominaVista)
+    Else
+        CmdModificar.Visible = False
+    End If
+    GoTo Salida
     
+    '============================================================
+    ' ERROR
+    '============================================================
 ErrorHandler:
-    MsgBox "Error al cargar la nomina: " & Err.Description, vbCritical, "Error"
-    Close 6
-    Close 14
-    Close 12
-    Close 8
-    Close 2
+
+    numeroError = Err.Number
+    descripcionError = Err.Description
+
+    CargaCorrecta = False
+    CmdModificar.Visible = False
+
+    On Error Resume Next
+
+    ConNom1.Redraw = True
+    ProgressBar1.Visible = False
+
+    On Error GoTo 0
+
+    MsgBox "Error al cargar la nómina." & vbCrLf & "Número: " & numeroError & vbCrLf & "Descripción: " & descripcionError, vbCritical, "Error"
+
+    '============================================================
+    ' SALIDA COMUN
+    '============================================================
+Salida:
+    CerrarArchivosVisor
+    cargandoNomina = False
 End Sub
 
 Private Function IsNormalPayrollName(ByVal fName As String) As Boolean
@@ -232,90 +608,251 @@ Private Function IsNormalPayrollName(ByVal fName As String) As Boolean
 End Function
 
 Sub carganom()
+
     Dim ingresos As Currency
     Dim deducciones As Currency
     Dim neto As Currency
+
     Dim ii As Integer
     Dim li As Long
-    
-    ConNom1.TextMatrix(ConNom1.Row, 1) = RTrim$(personal.ape1) + " " + RTrim$(personal.ape2) + " " + RTrim$(personal.nom)
+
+    ConNom1.TextMatrix(ConNom1.Row, 1) = _
+        RTrim$(personal.ape1) & " " & _
+        RTrim$(personal.ape2) & " " & _
+        RTrim$(personal.nom)
+
     li = ConNom1.Row
     ii = 2
-    
-    If nomina.dias <> 0 Then ConNom1.TextMatrix(li, 2) = Format(nomina.dias, "##0.00") Else ConNom1.TextMatrix(li, ii) = ""
-    ii = ii + 1
-    
-    If nomina.sueldo <> 0 Then ConNom1.TextMatrix(li, 3) = Format(nomina.sueldo, z1$) Else ConNom1.TextMatrix(li, ii) = ""
-    ii = ii + 1
-    
-    If nomina.hs_nor <> 0 Then ConNom1.TextMatrix(li, 4) = Format(nomina.hs_nor, z1$) Else ConNom1.TextMatrix(li, ii) = ""
-    ii = ii + 1
-    
-    If N_ormal = 1 Then
-        If nomina.aguin <> 0 Then ConNom1.TextMatrix(li, 5) = Format(nomina.aguin, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.dias <> 0 Then
+        ConNom1.TextMatrix(li, 2) = Format$(nomina.dias, "##0.00")
     Else
-        If nomina.hs_dbl <> 0 Then ConNom1.TextMatrix(li, 5) = Format(nomina.hs_dbl, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+        ConNom1.TextMatrix(li, ii) = ""
     End If
+
     ii = ii + 1
-   
-    If N_ormal = 1 Then
-       If nomina.ptu <> 0 Then ConNom1.TextMatrix(li, 6) = Format(nomina.ptu, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.sueldo <> 0 Then
+        ConNom1.TextMatrix(li, 3) = Format$(nomina.sueldo, z1$)
     Else
-       If nomina.hs_tri <> 0 Then ConNom1.TextMatrix(li, 6) = Format(nomina.hs_tri, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+        ConNom1.TextMatrix(li, ii) = ""
     End If
+
     ii = ii + 1
+
+
+    If nomina.hs_nor <> 0 Then
+        ConNom1.TextMatrix(li, 4) = Format$(nomina.hs_nor, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
+    ii = ii + 1
+
+
+    If N_ormal = 1 Then
+
+        If nomina.aguin <> 0 Then
+            ConNom1.TextMatrix(li, 5) = Format$(nomina.aguin, z1$)
+        Else
+            ConNom1.TextMatrix(li, ii) = ""
+        End If
+
+    Else
+
+        If nomina.hs_dbl <> 0 Then
+            ConNom1.TextMatrix(li, 5) = Format$(nomina.hs_dbl, z1$)
+        Else
+            ConNom1.TextMatrix(li, ii) = ""
+        End If
+
+    End If
+
+    ii = ii + 1
+
+
+    If N_ormal = 1 Then
+
+        If nomina.ptu <> 0 Then
+            ConNom1.TextMatrix(li, 6) = Format$(nomina.ptu, z1$)
+        Else
+            ConNom1.TextMatrix(li, ii) = ""
+        End If
+
+    Else
+
+        If nomina.hs_tri <> 0 Then
+            ConNom1.TextMatrix(li, 6) = Format$(nomina.hs_tri, z1$)
+        Else
+            ConNom1.TextMatrix(li, ii) = ""
+        End If
+
+    End If
+
+    ii = ii + 1
+
+
+    If nomina.viaticos <> 0 Then
+        ConNom1.TextMatrix(li, 7) = Format$(nomina.viaticos, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
+    ii = ii + 1
+
+
+    If nomina.pvac <> 0 Then
+        ConNom1.TextMatrix(li, 8) = Format$(nomina.pvac, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
+    ii = ii + 1
+
+
+    If nomina.otras <> 0 Then
+        ConNom1.TextMatrix(li, 9) = Format$(nomina.otras, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
+    ii = ii + 1
+
+
+    If nomina.exentos <> 0 Then
+        ConNom1.TextMatrix(li, 10) = Format$(nomina.exentos, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
     
-    If nomina.viaticos <> 0 Then ConNom1.TextMatrix(li, 7) = Format(nomina.viaticos, z1$) Else ConNom1.TextMatrix(li, ii) = ""
-    ii = ii + 1
-     
-    If nomina.pvac <> 0 Then ConNom1.TextMatrix(li, 8) = Format(nomina.pvac, z1$) Else ConNom1.TextMatrix(li, ii) = ""
-    ii = ii + 1
-    
-    If nomina.otras <> 0 Then ConNom1.TextMatrix(li, 9) = Format(nomina.otras, z1$) Else ConNom1.TextMatrix(li, ii) = ""
-    ii = ii + 1
-    
-    If nomina.exentos <> 0 Then ConNom1.TextMatrix(li, 10) = Format(nomina.exentos, z1$) Else ConNom1.TextMatrix(li, ii) = ""
     ii = ii + 1
     
     ingresos = nomina.sueldo + nomina.hs_nor + nomina.hs_dbl + nomina.hs_tri + nomina.aguin + nomina.ptu + nomina.viaticos + nomina.pvac + nomina.otras + nomina.exentos
-    If ingresos <> 0 Then ConNom1.TextMatrix(li, 11) = Format(ingresos, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+    If ingresos <> 0 Then
+        ConNom1.TextMatrix(li, 11) = Format$(ingresos, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.ispt <> 0 Then ConNom1.TextMatrix(li, 12) = Format(nomina.ispt, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+    If nomina.ispt <> 0 Then
+        ConNom1.TextMatrix(li, 12) = Format$(nomina.ispt, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.crdsal <> 0 Then ConNom1.TextMatrix(li, 13) = Format(nomina.crdsal, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+    If nomina.crdsal <> 0 Then
+        ConNom1.TextMatrix(li, 13) = Format$(nomina.crdsal, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.imss <> 0 Then ConNom1.TextMatrix(li, 14) = Format(nomina.imss, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.imss <> 0 Then
+        ConNom1.TextMatrix(li, 14) = Format$(nomina.imss, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.prestamos <> 0 Then ConNom1.TextMatrix(li, 15) = Format(nomina.prestamos, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.prestamos <> 0 Then
+        ConNom1.TextMatrix(li, 15) = Format$(nomina.prestamos, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.fonacot <> 0 Then ConNom1.TextMatrix(li, 16) = Format(nomina.fonacot, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.fonacot <> 0 Then
+        ConNom1.TextMatrix(li, 16) = Format$(nomina.fonacot, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.telefono <> 0 Then ConNom1.TextMatrix(li, 17) = Format(nomina.telefono, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.telefono <> 0 Then
+        ConNom1.TextMatrix(li, 17) = Format$(nomina.telefono, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    If nomina.otraded <> 0 Then ConNom1.TextMatrix(li, 18) = Format(nomina.otraded, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    If nomina.otraded <> 0 Then
+        ConNom1.TextMatrix(li, 18) = Format$(nomina.otraded, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-    
-    deducciones = nomina.crdsal + nomina.ispt + nomina.imss + nomina.prestamos + nomina.fonacot + nomina.telefono + nomina.otraded
-    If deducciones <> 0 Then ConNom1.TextMatrix(li, 19) = Format(deducciones, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+
+
+    deducciones = nomina.crdsal + _
+                  nomina.ispt + _
+                  nomina.imss + _
+                  nomina.prestamos + _
+                  nomina.fonacot + _
+                  nomina.telefono + _
+                  nomina.otraded
+
+
+    If deducciones <> 0 Then
+        ConNom1.TextMatrix(li, 19) = Format$(deducciones, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
     ii = ii + 1
-     
+
+
     neto = ingresos - deducciones
-    If neto <> 0 Then ConNom1.TextMatrix(li, 20) = Format(neto, z1$) Else ConNom1.TextMatrix(li, ii) = ""
-    
-    ConNom1.TextMatrix(li, 21) = 0
-    ConNom1.TextMatrix(li, 22) = 0
-    ConNom1.TextMatrix(li, 23) = 0
-    If N_ormal = 1 Then ConNom1.TextMatrix(ConNom1.Row, 23) = "1"
-    
-    Get 12, regtro, Clbnx
-    ConNom1.TextMatrix(li, 24) = (" " + Clbnx.Q1)
+
+
+    If neto <> 0 Then
+        ConNom1.TextMatrix(li, 20) = Format$(neto, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
+
+
+    ConNom1.TextMatrix(li, 21) = "0"
+    ConNom1.TextMatrix(li, 22) = "0"
+    ConNom1.TextMatrix(li, 23) = "0"
+
+
+    If N_ormal = 1 Then
+        ConNom1.TextMatrix(li, 23) = "1"
+    End If
+
+
+    '========================================================
+    ' BANAMEX
+    '========================================================
+
+    If regtro > 0 Then
+        If regtro <= mTotalBnx Then
+            Get #12, regtro, Clbnx
+            ConNom1.TextMatrix(li, 24) = " " & Clbnx.Q1
+        Else
+            ConNom1.TextMatrix(li, 24) = ""
+        End If
+    Else
+        ConNom1.TextMatrix(li, 24) = ""
+    End If
 End Sub
 
 Sub define()
@@ -389,18 +926,30 @@ Sub verifica(yavas)
     If nomina.telefono <> 0 Then yavas = 1
     If nomina.otraded <> 0 Then yavas = 1
 End Sub
-
 Sub eliminacion()
+
     Dim re As Long
-    re = 0
-    Do Until re = (limite)
-        re = re + 1
-        If (Trim(ConNom1.TextMatrix(re, 11)) = "") Then
+
+    re = 1
+
+    Do While re <= limite
+
+        ' Si no tiene total de ingresos, se considera
+        ' un registro sin información de nómina.
+        If Trim$(ConNom1.TextMatrix(re, 11)) = "" Then
+
             ConNom1.RemoveItem re
-            re = re - 1
+
             limite = limite - 1
+
+        Else
+
+            re = re + 1
+
         End If
+
     Loop
+
 End Sub
 
 Sub sumavert()
@@ -447,36 +996,61 @@ Sub sumavert()
 End Sub
 
 Private Sub CmdCopyAll_Click()
-    On Error GoTo CopyAllError
-    Dim r As Long, c As Long
+ On Error GoTo CopyAllError
+
+    Dim r As Long
+    Dim c As Long
     Dim txt As String
-    
-    For r = 0 To ConNom1.Rows - 1
-        Dim rowTxt As String
-        rowTxt = ""
+    Dim filaTexto As String
+
+    txt = ""
+
+    For r = 0 To limite + 1
+
+        filaTexto = ""
+
         For c = 0 To ConNom1.Cols - 1
-            If c > 0 Then rowTxt = rowTxt & vbTab
-            rowTxt = rowTxt & ConNom1.TextMatrix(r, c)
+
+            If c > 0 Then
+                filaTexto = filaTexto & vbTab
+            End If
+
+            filaTexto = filaTexto & ConNom1.TextMatrix(r, c)
+
         Next c
-        If r > 0 Then txt = txt & vbCrLf
-        txt = txt & rowTxt
+
+        If r > 0 Then
+            txt = txt & vbCrLf
+        End If
+
+        txt = txt & filaTexto
+
     Next r
-    
+
     Clipboard.Clear
-    Clipboard.SetText txt
-    MsgBox "Se copió toda la información de la nómina al portapapeles. Ya puedes pegarla en Excel con Ctrl+V.", vbInformation, "Copiar Todo"
+    Clipboard.SetText txt, vbCFText
+
     Exit Sub
+
 CopyAllError:
-    MsgBox "Error al copiar: " & Err.Description, vbCritical, "Error"
+
+    MsgBox "Error al copiar: " & Err.Description, _
+           vbCritical, "Copiar información"
 End Sub
 
 Private Sub CmdCopySel_Click()
-    On Error GoTo CopySelError
-    Dim rStart As Long, rEnd As Long
-    Dim cStart As Long, cEnd As Long
-    Dim r As Long, c As Long
+ On Error GoTo CopySelError
+
+    Dim rStart As Long
+    Dim rEnd As Long
+    Dim cStart As Long
+    Dim cEnd As Long
+    Dim r As Long
+    Dim c As Long
+
     Dim txt As String
-    
+    Dim filaTexto As String
+
     If ConNom1.Row < ConNom1.RowSel Then
         rStart = ConNom1.Row
         rEnd = ConNom1.RowSel
@@ -484,7 +1058,7 @@ Private Sub CmdCopySel_Click()
         rStart = ConNom1.RowSel
         rEnd = ConNom1.Row
     End If
-    
+
     If ConNom1.Col < ConNom1.ColSel Then
         cStart = ConNom1.Col
         cEnd = ConNom1.ColSel
@@ -492,47 +1066,419 @@ Private Sub CmdCopySel_Click()
         cStart = ConNom1.ColSel
         cEnd = ConNom1.Col
     End If
-    
+
+    ' Nunca copiar la fila de totales si se seleccionó junto con ella
+    If rEnd > limite Then
+        rEnd = limite
+    End If
+
+    If rStart < 1 Then
+        rStart = 1
+    End If
+
+    If rStart > rEnd Then Exit Sub
+
+    txt = ""
+
     For r = rStart To rEnd
-        Dim rowTxt As String
-        rowTxt = ""
+
+        filaTexto = ""
+
         For c = cStart To cEnd
-            If c > cStart Then rowTxt = rowTxt & vbTab
-            rowTxt = rowTxt & ConNom1.TextMatrix(r, c)
+
+            If c > cStart Then
+                filaTexto = filaTexto & vbTab
+            End If
+
+            filaTexto = filaTexto & ConNom1.TextMatrix(r, c)
+
         Next c
-        If r > rStart Then txt = txt & vbCrLf
-        txt = txt & rowTxt
+
+        If r > rStart Then
+            txt = txt & vbCrLf
+        End If
+
+        txt = txt & filaTexto
+
     Next r
-    
+
     Clipboard.Clear
-    Clipboard.SetText txt
-    MsgBox "Se copió el rango seleccionado al portapapeles. Ya puedes pegarlo en Excel con Ctrl+V.", vbInformation, "Copiar Selección"
+    Clipboard.SetText txt, vbCFText
+
     Exit Sub
+
 CopySelError:
-    MsgBox "Error al copiar selección: " & Err.Description, vbCritical, "Error"
+
+    MsgBox "Error al copiar selección: " & Err.Description, _
+           vbCritical, "Copiar selección"
 End Sub
 
 Private Sub CmdExit_Click()
-    Unload Me
-    Form1.Show
-End Sub
 
+    Unload Me
+
+End Sub
 Private Sub Form_Unload(Cancel As Integer)
-    Form1.Show
+
+    cargandoNomina = True
+    CargaCorrecta = False
+
+    CerrarArchivosVisor
+
 End Sub
 
 Private Sub Form_Resize()
+
     On Error Resume Next
-    If Me.WindowState <> vbMinimized Then
-        If Me.ScaleWidth > 240 Then
-            ConNom1.Width = Me.ScaleWidth - 240
-            ProgressBar1.Width = Me.ScaleWidth - 240
-        End If
-        If Me.ScaleHeight > 1000 Then
-            ConNom1.Height = Me.ScaleHeight - 1000
-        End If
-        If Me.ScaleHeight > 350 Then
-            ProgressBar1.Top = Me.ScaleHeight - 350
-        End If
+
+    If Me.WindowState = vbMinimized Then Exit Sub
+
+    If Me.ScaleWidth > 240 Then
+
+        ConNom1.Width = Me.ScaleWidth - 240
+        ProgressBar1.Width = Me.ScaleWidth - 240
+
     End If
+
+    If Me.ScaleHeight > 1500 Then
+
+        ConNom1.Height = Me.ScaleHeight - 1500
+
+    End If
+
+    If Me.ScaleHeight > 350 Then
+
+        ProgressBar1.Top = Me.ScaleHeight - 350
+
+    End If
+
+End Sub
+
+Private Sub mnuCopiarSeleccion_Click()
+    CmdCopySel_Click
+End Sub
+
+Private Sub mnuCopiarTodo_Click()
+    CmdCopyAll_Click
+End Sub
+
+Private Sub mnuExportarExcel_Click()
+    ExportarNominaExcel
+End Sub
+
+Private Sub ExportarNominaExcel()
+
+    On Error GoTo ErrorExcel
+
+    Dim objXL As Object
+    Dim wbXL As Object
+    Dim wsXL As Object
+
+    Dim r As Long
+    Dim c As Long
+
+    Set objXL = CreateObject("Excel.Application")
+
+    If objXL Is Nothing Then
+
+        MsgBox "Necesitas tener instalado Microsoft Excel.", _
+               vbExclamation, "Exportar a Excel"
+
+        Exit Sub
+
+    End If
+
+    Set wbXL = objXL.Workbooks.Add
+    Set wsXL = wbXL.Worksheets(1)
+
+    objXL.Visible = True
+
+    '------------------------------------------
+    ' ENCABEZADOS
+    '------------------------------------------
+
+    For c = 0 To ConNom1.Cols - 1
+
+        If ConNom1.ColWidth(c) > 0 Then
+
+            wsXL.Cells(1, c + 1).Value = _
+                ConNom1.TextMatrix(0, c)
+
+        End If
+
+    Next c
+
+    '------------------------------------------
+    ' DATOS
+    '------------------------------------------
+
+    For r = 1 To limite
+
+        For c = 0 To ConNom1.Cols - 1
+
+            If ConNom1.ColWidth(c) > 0 Then
+
+                wsXL.Cells(r + 1, c + 1).Value = _
+                    ConNom1.TextMatrix(r, c)
+
+            End If
+
+        Next c
+
+    Next r
+
+    '------------------------------------------
+    ' FILA DE TOTALES
+    '------------------------------------------
+
+    For c = 0 To ConNom1.Cols - 1
+
+        If ConNom1.ColWidth(c) > 0 Then
+
+            wsXL.Cells(limite + 2, c + 1).Value = _
+                ConNom1.TextMatrix(limite + 1, c)
+
+        End If
+
+    Next c
+
+    '------------------------------------------
+    ' FORMATO
+    '------------------------------------------
+
+    With wsXL.Range( _
+        wsXL.Cells(1, 1), _
+        wsXL.Cells(1, ConNom1.Cols))
+
+        .Font.Bold = True
+
+    End With
+
+    With wsXL.Range( _
+        wsXL.Cells(limite + 2, 1), _
+        wsXL.Cells(limite + 2, ConNom1.Cols))
+
+        .Font.Bold = True
+
+    End With
+
+    wsXL.Columns.AutoFit
+
+    wsXL.Activate
+
+    Set wsXL = Nothing
+    Set wbXL = Nothing
+    Set objXL = Nothing
+
+    Exit Sub
+
+ErrorExcel:
+
+    On Error Resume Next
+
+    If Not objXL Is Nothing Then
+        objXL.Visible = True
+    End If
+
+    MsgBox "No fue posible exportar la nómina a Excel." & vbCrLf & _
+           "Error: " & Err.Description, _
+           vbCritical, "Exportar a Excel"
+
+End Sub
+
+Private Sub mnuIDAsc_Click()
+
+    Dim filaActual As Long
+    Dim colActual As Long
+
+    If limite <= 1 Then Exit Sub
+
+    filaActual = ConNom1.Row
+    colActual = ConNom1.Col
+
+    ConNom1.Redraw = False
+
+    ConNom1.Row = FILA_INICIO_DATOS
+    ConNom1.RowSel = limite
+
+    ConNom1.Col = COL_ID
+    ConNom1.ColSel = COL_ID
+
+    ' 3 = Numeric Ascending
+    ConNom1.Sort = 3
+
+    ConNom1.Row = filaActual
+    ConNom1.Col = colActual
+
+    ConNom1.Redraw = True
+End Sub
+
+Private Sub mnuIDDesc_Click()
+    Dim filaActual As Long
+    Dim colActual As Long
+
+    If limite <= 1 Then Exit Sub
+
+    filaActual = ConNom1.Row
+    colActual = ConNom1.Col
+
+    ConNom1.Redraw = False
+
+    ConNom1.Row = FILA_INICIO_DATOS
+    ConNom1.RowSel = limite
+
+    ConNom1.Col = COL_ID
+    ConNom1.ColSel = COL_ID
+
+    ' 4 = Numeric Descending
+    ConNom1.Sort = 4
+
+    ConNom1.Row = filaActual
+    ConNom1.Col = colActual
+
+    ConNom1.Redraw = True
+End Sub
+
+Private Sub mnuNombreAsc_Click()
+    Dim filaActual As Long
+    Dim colActual As Long
+
+    If limite <= 1 Then Exit Sub
+
+    filaActual = ConNom1.Row
+    colActual = ConNom1.Col
+
+    ConNom1.Redraw = False
+
+    ConNom1.Row = FILA_INICIO_DATOS
+    ConNom1.RowSel = limite
+
+    ConNom1.Col = COL_NOMBRE
+    ConNom1.ColSel = COL_NOMBRE
+
+    ' 5 = String Ascending
+    ConNom1.Sort = 5
+
+    ConNom1.Row = filaActual
+    ConNom1.Col = colActual
+
+    ConNom1.Redraw = True
+End Sub
+
+Private Sub mnuNombreDesc_Click()
+    Dim filaActual As Long
+    Dim colActual As Long
+
+    If limite <= 1 Then Exit Sub
+
+    filaActual = ConNom1.Row
+    colActual = ConNom1.Col
+
+    ConNom1.Redraw = False
+
+    ConNom1.Row = FILA_INICIO_DATOS
+    ConNom1.RowSel = limite
+
+    ConNom1.Col = COL_NOMBRE
+    ConNom1.ColSel = COL_NOMBRE
+
+    ' 6 = String Descending
+    ConNom1.Sort = 6
+
+    ConNom1.Row = filaActual
+    ConNom1.Col = colActual
+
+    ConNom1.Redraw = True
+End Sub
+
+Private Sub TxtBuscar_Change()
+
+    Dim i As Long
+    Dim filtro As String
+    Dim nombre As String
+    Dim ultimaFila As Long
+
+    'No filtrar mientras se está cargando otra nómina
+    If cargandoNomina Then Exit Sub
+
+    'El grid debe tener al menos encabezado + una fila
+    If ConNom1.Rows <= 1 Then Exit Sub
+
+    filtro = UCase$(Trim$(TxtBuscar.Text))
+    textoFiltro = filtro
+
+    'Nunca permitir recorrer más filas de las que existen
+    ultimaFila = limite
+
+    If ultimaFila > ConNom1.Rows - 2 Then
+        ultimaFila = ConNom1.Rows - 2
+    End If
+
+    If ultimaFila < 1 Then Exit Sub
+
+    For i = FILA_INICIO_DATOS To ultimaFila
+
+        nombre = Trim$(ConNom1.TextMatrix(i, COL_NOMBRE))
+
+        If nombre = "" Then
+
+            ConNom1.RowHeight(i) = 0
+
+        ElseIf filtro = "" Then
+
+            ConNom1.RowHeight(i) = -1
+
+        ElseIf InStr(1, UCase$(nombre), filtro, vbTextCompare) > 0 Then
+
+            ConNom1.RowHeight(i) = -1
+
+        Else
+
+            ConNom1.RowHeight(i) = 0
+
+        End If
+
+    Next i
+
+    'Fila de totales
+    If limite + 1 >= 0 And limite + 1 < ConNom1.Rows Then
+        ConNom1.RowHeight(limite + 1) = -1
+    End If
+
+End Sub
+
+Private Sub ConNom1_KeyDown(KeyCode As Integer, Shift As Integer)
+
+    If KeyCode = vbKeyC And (Shift And vbCtrlMask) <> 0 Then
+
+        CmdCopySel_Click
+        KeyCode = 0
+
+    End If
+
+End Sub
+
+Private Sub CerrarArchivosVisor()
+
+    On Error Resume Next
+
+    Close #2
+    Close #6
+    Close #8
+    Close #12
+    Close #14
+
+    On Error GoTo 0
+
+End Sub
+
+Private Sub CmdModificar_Click()
+    If Not CargaCorrecta Then Exit Sub
+    If Not NominaPuedeModificarse(mRutaNominaVista) Then
+        CmdModificar.Visible = False
+        MsgBox "La nomina ya no permite modificaciones.", vbInformation, "Visor de Nomina"
+        Exit Sub
+    End If
+    RutaEdicionSolicitada = mRutaNominaVista
+    Me.Hide
 End Sub

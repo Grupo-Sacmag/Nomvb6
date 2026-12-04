@@ -1,5 +1,5 @@
 VERSION 5.00
-Object = "{F9043C88-F6F2-101A-A3C9-08002B2F49FB}#1.2#0"; "comdlg32.ocx"
+Object = "{F9043C88-F6F2-101A-A3C9-08002B2F49FB}#1.2#0"; "ComDlg32.OCX"
 Begin VB.Form Form1 
    Caption         =   "Nomina:"
    ClientHeight    =   7530
@@ -302,6 +302,8 @@ Attribute VB_GlobalNameSpace = False
 Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
+Private NavegandoDirectorio As Boolean
+
 Private Sub capturarCédulaFiscal_Click()
     FormCedulaFiscal.Show
 End Sub
@@ -312,53 +314,52 @@ Private Sub configNom_Click()
 End Sub
 
 Private Sub Form_Load()
- On Error GoTo Error
 
-' Conecta a base de datos
-    strconnect = "Provider=SQLOLEDB;Data Source=SQL6012.site4now.net;Initial Catalog=db_a4091b_sacmag"
-    con.Open strconnect, "db_a4091b_sacmag_admin", "Sacmag2020"
-
-On Error GoTo ManejoError
+    On Error GoTo ManejoError
 
     Apertura
     veridir
+    ActualizarDirectorio
 
     Kincenal = 1
+
     mm(1) = "ENERO": mm(2) = "FEBRERO": mm(3) = "MARZO": mm(4) = "ABRIL"
     mm(5) = "MAYO": mm(6) = "JUNIO": mm(7) = "JULIO": mm(8) = "AGOSTO"
     mm(9) = "SEPTIEMBRE": mm(10) = "OCTUBRE": mm(11) = "NOVIEMBRE": mm(12) = "DICIEMBRE"
-    
+
     dd(1) = 31: dd(2) = 28: dd(3) = 31: dd(4) = 30
     dd(5) = 31: dd(6) = 30: dd(7) = 31: dd(8) = 31
     dd(9) = 30: dd(10) = 31: dd(11) = 30: dd(12) = 31
+
 inicio:
 
     z1$ = "#,###,##0.00"
     z2$ = "##,##0.00"
 
     empresarial
-   
+
+    ' Intentar conexión, pero NO impedir el arranque
+    ConectarBaseDatos
+
     File1.Pattern = "*.NOM"
-    Label4.Caption = Dir1
-   
+    Label4.Caption = Dir1.Path
+
     If empresa.ao > 2007 Then
         a_opago = empresa.ao
         tarcre(3).Visible = False
     End If
 
-GoTo Sale:
+    GoTo Sale
 
 ManejoError:
     ChDir "C:\"
     Dir1 = "C:\"
     File1 = Dir1
     GoTo inicio
+
 Sale:
+    Exit Sub
 
-Exit Sub
-
-Error:
-    MsgBox ("Ocurrió un error:" + Err.Description)
 End Sub
 
 Sub Apertura()
@@ -420,28 +421,73 @@ mens2:
 End Sub
 
 Sub empresarial()
+
     On Error GoTo Empre2
-    Close 1
+
+    Close #1
+
     AbreEmpr = "empresa.dno"
-    Open AbreEmpr For Random As 1 Len = Len(empresa)
-    cm = LOF(1) / Len(empresa)
-  
-    If cm > 0 Then
-        Get 1, cm, empresa
-        emp = empresa.name
-        Label1.Caption = "Empresa : " + empresa.name
-        Label2.Caption = ("Año : " + Str$(empresa.ao) + Chr(13) + " Salario Minimo $" + Str$(empresa.psub) + Chr(13) + "UMA x dia :$ " + Format(empresa.sm, z1$))
-    Else
-        Close
-        Kill AbreEmpr
-        Label1.Caption = "No existe Empresa Cambie subdirectorio o Capture datos"
+
+    '-----------------------------------------
+    ' VERIFICAR SI EL ARCHIVO YA EXISTE
+    '-----------------------------------------
+    If Dir$(AbreEmpr) = "" Then
+
+        Label1.Caption = _
+            "No existe Empresa Cambie subdirectorio o Capture datos"
+
         Label2.Caption = " "
+
+        Exit Sub
+
     End If
 
-Exit Sub
+    '-----------------------------------------
+    ' ABRIR SOLO SI YA EXISTE
+    '-----------------------------------------
+    Open AbreEmpr For Random As #1 Len = Len(empresa)
+
+    cm = LOF(1) / Len(empresa)
+
+    If cm > 0 Then
+
+        Get #1, cm, empresa
+
+        emp = empresa.name
+
+        Label1.Caption = "Empresa : " & empresa.name
+
+        Label2.Caption = _
+            "Año : " & Str$(empresa.ao) & Chr(13) & _
+            " Salario Minimo $" & Str$(empresa.psub) & Chr(13) & _
+            "UMA x dia :$ " & Format(empresa.sm, z1$)
+
+        Close #1
+
+    Else
+
+        Close #1
+
+        Label1.Caption = _
+            "No existe Empresa Cambie subdirectorio o Capture datos"
+
+        Label2.Caption = " "
+
+    End If
+
+    Exit Sub
+
 Empre2:
 
-MsgBox ("Error: " & Err.Description & Err.Number)
+    On Error Resume Next
+
+    Close #1
+
+    Label1.Caption = _
+        "No existe Empresa Cambie subdirectorio o Capture datos"
+
+    Label2.Caption = " "
+
 End Sub
 
 Private Sub arDirTar_Click()
@@ -456,62 +502,47 @@ Private Sub creasub_Click(Index As Integer)
 End Sub
 
 Private Sub Dir1_Click()
-
-On Error GoTo Mueve
-    File1.Pattern = "*.nom"
-    File1.FileName = Dir1
-    File1.Path = Dir1
-    ChDir Dir1
-    Direc_torio = Dir1
-    Close #7
-    Open "C:\GconTA\perma.dno" For Random As #7 Len = Len(basico)
-    fin_basico = LOF(7) / Len(basico)
-    basico.datoarch = Dir1
-    Put #7, 1, basico
-    Close #7
-    Label4.Caption = Dir1
-    ChDir Dir1
-    Close 1
-    empresarial
-
-Exit Sub
-
-Mueve:
-    ChDir "C:\"
-End Sub
-
-Private Sub Dir1_Change()
-    Dir1_Click
     
-    If Dir1.Path <> Dir1.List(Dir1.ListIndex) Then
-       Dir1.Path = Dir1.List(Dir1.ListIndex)
-    End If
+    ' Un solo clic únicamente selecciona la carpeta.
+    ' No se navega ni se actualiza información.
 
 End Sub
 
+Private Sub Dir1_DblClick()
+
+    AbrirDirectorioSeleccionado
+
+End Sub
+Private Sub Dir1_Change()
+
+    ActualizarDirectorio
+
+End Sub
 Private Sub Dir1_KeyPress(KeyAscii As Integer)
-    If KeyAscii = 13 Then
-        If Dir1.Path <> Dir1.List(Dir1.ListIndex) Then
-            Dir1.Path = Dir1.List(Dir1.ListIndex)
-        End If
-        Dir1_Change
-    End If
-End Sub
 
+    If KeyAscii = 13 Then
+
+        KeyAscii = 0
+
+        AbrirDirectorioSeleccionado
+
+    End If
+
+End Sub
 Private Sub Drive1_Change()
-On Error GoTo manejadorError
+
+    On Error GoTo manejadorError
 
     ChDrive Drive1.Drive
+
     Dir1.Path = Drive1.Drive
-    Dir1 = Dir1.Path
-    ChDir Dir1
-    Direc_torio = Dir1
-    Dir1_KeyPress 13
+
     Exit Sub
 
 manejadorError:
 
-    MsgBox (Err.Description)
+    MsgBox Err.Description, vbExclamation, "Cambio de unidad"
+
 End Sub
 
 Private Sub Emp_dat_Click(Index As Integer)
@@ -526,23 +557,83 @@ Private Sub empcom_Click()
 End Sub
 
 Private Sub File1_KeyPress(KeyAscii As Integer)
-  Dim archivoDirectorio As String
-  
-      If KeyAscii = 13 Then
-          archivoDirectorio = File1.FileName
-          If archivoDirectorio <> "" Then
-              On Error Resume Next
-              ChDrive File1.Path
-              ChDir File1.Path
-              On Error GoTo 0
-              Form1.Hide
-              Load FormViewer
-              FormViewer.Show
-              FormViewer.LoadPayroll File1.Path & "\" & archivoDirectorio
-          End If
-      End If
-      
-  End Sub
+    Dim archivoDirectorio As String
+    Dim rutaCompleta As String
+    Dim fso As Object
+    If KeyAscii <> 13 Then Exit Sub
+    KeyAscii = 0
+    archivoDirectorio = Trim$(File1.FileName)
+    If archivoDirectorio = "" Then Exit Sub
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    rutaCompleta = fso.BuildPath(File1.Path, archivoDirectorio)
+    AbrirNominaEnVisor rutaCompleta
+End Sub
+
+Public Sub AbrirNominaEnVisor(ByVal rutaCompleta As String)
+    Dim rutaModificar As String
+    Dim descripcionError As String
+    Dim ventana As Form
+
+    On Error GoTo ErrorAbrir
+
+    RutaEdicionSolicitada = ""
+
+    'Cerrar captura anterior
+    For Each ventana In Forms
+        If ventana.name = "Form8" Then
+            If Form8.TieneCapturaPendiente Then
+                MsgBox "Archive o cierre la captura actual.", vbInformation, "Nomina"
+                Exit Sub
+            End If
+            Unload ventana
+            Exit For
+        End If
+    Next ventana
+    
+    Load FormViewer
+    FormViewer.LoadPayroll rutaCompleta
+
+    If Not FormViewer.CargaCorrecta Then
+        Unload FormViewer
+        GoTo Regresar
+    End If
+    
+    Me.Hide
+    FormViewer.Show vbModal
+    rutaModificar = RutaEdicionSolicitada
+    RutaEdicionSolicitada = ""
+
+    If rutaModificar <> "" Then
+        Unload FormViewer
+        If NominaPuedeModificarse(rutaModificar) Then
+            Load Form8
+            If Form8.CargarEdicionArchivada(rutaModificar) Then
+                Form8.Show
+                Me.Hide
+                Exit Sub
+            Else
+                Unload Form8
+            End If
+        End If
+    End If
+
+Regresar:
+    Me.Show
+    File1.Refresh
+    File1.SetFocus
+    Exit Sub
+
+ErrorAbrir:
+    descripcionError = Err.Description
+    RutaEdicionSolicitada = ""
+    On Error Resume Next
+    Unload FormViewer
+    Me.Show
+    File1.Refresh
+    File1.SetFocus
+    On Error GoTo 0
+    MsgBox "No fue posible abrir la nomina." & vbCrLf & descripcionError, vbExclamation, "Nomina"
+End Sub
 
 Private Sub NomAcu_Click(Index As Integer)
   Unload Form1
@@ -644,3 +735,136 @@ Private Sub Version_Click()
 Load Form19
 Form19.Show
 End Sub
+
+Private Sub ConectarBaseDatos()
+
+    On Error Resume Next
+
+    If con.State <> 0 Then
+        con.Close
+    End If
+
+    Err.Clear
+
+    strconnect = "Provider=SQLOLEDB;Data Source=SQL6012.site4now.net;Initial Catalog=db_a4091b_sacmag"
+
+    con.Open strconnect, _
+             "db_a4091b_sacmag_admin", _
+             "Sacmag2020"
+
+    ' Si falla SQL, simplemente continuar
+    Err.Clear
+
+    On Error GoTo 0
+
+End Sub
+Private Sub ActualizarDirectorio()
+
+    Dim rutaActual As String
+
+    On Error GoTo ErrorActualizar
+
+    rutaActual = Trim$(Dir1.Path)
+
+    If rutaActual = "" Then Exit Sub
+
+    '-----------------------------------------
+    ' Cambiar el directorio actual del programa
+    '-----------------------------------------
+    ChDir rutaActual
+
+    '-----------------------------------------
+    ' Actualizar FileListBox
+    '-----------------------------------------
+    File1.Pattern = "*.NOM"
+    File1.Path = rutaActual
+    File1.Refresh
+
+    '-----------------------------------------
+    ' Guardar directorio actual
+    '-----------------------------------------
+    Direc_torio = rutaActual
+
+    '-----------------------------------------
+    ' Mostrar ruta
+    '-----------------------------------------
+    Label4.Caption = rutaActual
+
+    '-----------------------------------------
+    ' Guardar último directorio utilizado
+    '-----------------------------------------
+    On Error Resume Next
+
+    Close #7
+
+    Open "C:\GconTA\perma.dno" _
+        For Random As #7 Len = Len(basico)
+
+    If Err.Number = 0 Then
+
+        fin_basico = LOF(7) / Len(basico)
+
+        basico.datoarch = rutaActual
+
+        Put #7, 1, basico
+
+    End If
+
+    Close #7
+
+    Err.Clear
+
+    On Error GoTo ErrorActualizar
+
+    '-----------------------------------------
+    ' Actualizar información de la empresa
+    '-----------------------------------------
+    Close #1
+
+    empresarial
+
+    Exit Sub
+
+ErrorActualizar:
+
+    On Error Resume Next
+
+    Close #7
+
+End Sub
+Private Sub AbrirDirectorioSeleccionado()
+
+    Dim RutaSeleccionada As String
+
+    On Error GoTo ErrorDirectorio
+
+    If NavegandoDirectorio Then Exit Sub
+
+    If Dir1.ListIndex < 0 Then Exit Sub
+
+    RutaSeleccionada = Dir1.List(Dir1.ListIndex)
+
+    If Trim$(RutaSeleccionada) = "" Then Exit Sub
+
+    NavegandoDirectorio = True
+
+    ' Cambiar realmente al directorio seleccionado
+    If UCase$(Dir1.Path) <> UCase$(RutaSeleccionada) Then
+        Dir1.Path = RutaSeleccionada
+    End If
+
+    NavegandoDirectorio = False
+
+    Exit Sub
+
+ErrorDirectorio:
+
+    NavegandoDirectorio = False
+
+    MsgBox "No fue posible acceder al directorio." & vbCrLf & _
+           "Error " & Err.Number & ": " & Err.Description, _
+           vbExclamation, "Directorio"
+
+End Sub
+
+' comentario

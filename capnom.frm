@@ -1,5 +1,5 @@
 VERSION 5.00
-Object = "{F9043C88-F6F2-101A-A3C9-08002B2F49FB}#1.2#0"; "comdlg32.ocx"
+Object = "{F9043C88-F6F2-101A-A3C9-08002B2F49FB}#1.2#0"; "ComDlg32.OCX"
 Object = "{5E9E78A0-531B-11CF-91F6-C2863C385E30}#1.0#0"; "MSFLXGRD.OCX"
 Object = "{831FDD16-0C5C-11D2-A9FC-0000F8754DA1}#2.0#0"; "MSCOMCTL.OCX"
 Begin VB.Form Form8 
@@ -78,7 +78,7 @@ Begin VB.Form Form8
       Height          =   360
       Left            =   7800
       TabIndex        =   13
-      Top             =   1080
+      Top             =   1200
       Width           =   1815
    End
    Begin VB.TextBox Text2 
@@ -157,25 +157,6 @@ Begin VB.Form Form8
       TabIndex        =   6
       Top             =   1200
       Width           =   2295
-   End
-   Begin VB.ComboBox ComboEspecial 
-      Appearance      =   0  'Flat
-      BeginProperty Font 
-         Name            =   "Arial"
-         Size            =   9.75
-         Charset         =   0
-         Weight          =   400
-         Underline       =   0   'False
-         Italic          =   0   'False
-         Strikethrough   =   0   'False
-      EndProperty
-      Height          =   360
-      Left            =   3360
-      Style           =   2  'Dropdown List
-      TabIndex        =   19
-      Top             =   1200
-      Visible         =   0   'False
-      Width           =   2280
    End
    Begin VB.Frame Frame2 
       Caption         =   "Quincena:"
@@ -866,22 +847,25 @@ Dim exento As Currency, archiva_o, cuentaobra As Integer
 Dim requisito As Integer, comp_ti As String, Clave As Integer
 Dim si_hay As Integer, operacion, lim_conta As Integer
 Dim fi_nm As Integer, anchopapel As Long, largopapel As Long
-Dim Entrada As String * 32, abre, caso, salida, numerillo As Integer, lincam As Currency
+Dim Entrada As String * 32, abre, caso, Salida, numerillo As Integer, lincam As Currency
 Dim Slinimpte As Currency, Slincam As Currency, Sabono As Integer
 Dim porc_apli As Currency, p_vacacional As Currency, Detener As Integer, Detener1 As Integer
 Dim PrincIngr As Long, PrincDesc As Long, Color_gris As Long, Nu_mero As Double, M_aximo As Long
 Public subsidioParaElEmpleo As Currency
 
+Private mRutaNominaActiva As String
+Private mRestaurandoNomina As Boolean
+
 Private Sub Borrarblancos_Click(Index As Integer)
     Dim i As Integer
     Dim vacia As Boolean
 
+    If Not PuedeEditarNominaActiva() Then Exit Sub
     ' Validar que ConNom1 tiene filas suficientes
     If ConNom1.Rows <= 1 Then
         MsgBox "No hay filas suficientes para procesar.", vbExclamation, "Error"
         Exit Sub
     End If
-
     ' Recorremos las filas de abajo hacia arriba
     For i = ConNom1.Rows - 1 To 1 Step -1
         vacia = True
@@ -948,12 +932,6 @@ Private Sub Form_Load()
         miMesesito = Month(Date)
         Combo1.ListIndex = miMesesito - 1
         Label7.Caption = "Nomina de la 1a.quincena de" + Combo1.Text + Str$(empresa.ao)
-        
-        ComboEspecial.Clear
-        ComboEspecial.AddItem "1. Aguinaldo / PTU"
-        ComboEspecial.AddItem "2. Liquidaciones (Compensaciones/Antig" & Chr(252) & "edad/Indemnizaciones)"
-        ComboEspecial.ListIndex = 0
-        ComboEspecial.Visible = False
     Else
         Close 2
         MsgBox "No existe archivo de personal no es posible capturar la nomina"
@@ -966,61 +944,117 @@ Manejo8:
 sale8:
 End Sub
 
-Private Sub nomcap_ini_Click(Index As Integer)
-    Dim Arch As String
-    Dim locked As Boolean
-    Dim fullArchPath As String
-    
-    ' 1. Calcular nombre del archivo de nÃ³mina
-    If Option1 = True Then
-        If Option3 = True Then
-            Arch = UCase(Mid$(Combo1.Text, 1, 3)) + "1" + LTrim$(Str$(empresa.ao)) + ".NOM"
-        Else
-            Arch = UCase(Mid$(Combo1.Text, 1, 3)) + "2" + LTrim$(Str$(empresa.ao)) + ".NOM"
-        End If
-    Else
-        Arch = Trim(Text1.Text) + ".NOM"
-    End If
-    
-    ' 2. Verificar reglas usando rutas absolutas si el archivo ya existe
-    locked = False
-    
-    On Error Resume Next
+Private Sub RegistrarInicioNomina()
+    Dim datos As ControlFechaNomina
     Dim fso As Object
+    Dim detalleError As String
+
     Set fso = CreateObject("Scripting.FileSystemObject")
-    fullArchPath = CStr(Trim(Form1.Dir1)) & "\" & Arch
-    
-    If fso.FileExists(fullArchPath) Then
-        If Option1 = True Then ' Normal
-            Dim lockDate As Date
-            If Option3 = True Then ' 1a Quincena
-                lockDate = DateSerial(empresa.ao, Combo1.ListIndex + 1, 19)
-            Else ' 2a Quincena
-                lockDate = DateSerial(empresa.ao, Combo1.ListIndex + 2, 4)
-            End If
-            If Date > lockDate Then locked = True
-        Else ' Especial
-            Dim modDate As Date
-            modDate = FileDateTime(fullArchPath)
-            If Date > modDate + 10 Then locked = True
-        End If
+
+    mRutaNominaActiva = fso.BuildPath(Form1.Dir1.Path, Trim$(Arch$))
+
+    datos.Tipo = N_ormal
+    datos.Anio = empresa.ao
+    datos.Mes = meselegido
+    datos.DiaPago = dia_pago
+    datos.Quincena = QUIN
+    datos.FechaPago = CStr(MiFecha)
+    datos.CalculoAnual = cal_anual
+    datos.ExentoInicial = exento
+    datos.titulo = Label7.Caption
+
+    If Not RegistrarNuevaNomina(mRutaNominaActiva, datos, detalleError) Then
+        mRutaNominaActiva = ""
+        Err.Raise vbObjectError + 701, "Control de nomina", "No fue posible registrar la creacion de la nomina." & vbCrLf & detalleError
     End If
-    On Error GoTo 0
-    
-    ' 3. Redirigir si estÃ¡ bloqueado
-    If locked Then
-        MsgBox "El archivo de esta nómina ya fue creado anteriormente y no puede ser modificado por reglas de negocio." & vbCrLf & _
-               "Se abrirá en modo de sólo lectura en el Visualizador.", vbInformation, "Nómina Cerrada"
-        Form8.Hide
-        Load FormViewer
-        FormViewer.Show
-        FormViewer.LoadPayroll fullArchPath
+End Sub
+
+Private Function PuedeEditarNominaActiva() As Boolean
+    Dim fso As Object
+    Dim rutaActual As String
+
+    On Error GoTo Salida
+
+    PuedeEditarNominaActiva = False
+
+    If mRutaNominaActiva = "" Then Exit Function
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    rutaActual = fso.BuildPath(CurDir$, Trim$(Arch$))
+
+    If StrComp(rutaActual, mRutaNominaActiva, vbTextCompare) <> 0 Then
+        Exit Function
+    End If
+    PuedeEditarNominaActiva = NominaPuedeModificarse(mRutaNominaActiva)
+Salida:
+
+End Function
+
+Private Sub FijarDatosCaptura()
+
+    Frame1.Enabled = False
+    Frame2.Enabled = False
+
+    Text1.Locked = True
+    Combo1.Locked = True
+
+    nomcap_ini(1).Enabled = False
+    capturaGeneral.Enabled = False
+End Sub
+
+Private Sub nomcap_ini_Click(Index As Integer)
+    IniciarCapturaControlada False
+End Sub
+
+Private Sub IniciarCapturaControlada(ByVal capturaCompleta As Boolean, Optional ByVal recalcular As Boolean = True)
+
+    Dim nombreArchivo As String
+    Dim rutaCompleta As String
+    Dim fso As Object
+
+    On Error GoTo ErrorCaptura
+
+    If archiva_o <> 0 Then
+        MsgBox "Archive o cierre la captura actual.", vbInformation
         Exit Sub
     End If
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
     
-    ' Captura normal si no estÃ¡ bloqueada (si no existe, se crearÃ¡ de forma nativa)
-    generarNominas
-    FuncionImpuesto
+    If Option1.Value Then
+        N_ormal = 0
+        If Option3.Value Then
+            nombreArchivo = UCase$(Left$(Combo1.Text, 3)) & "1" & Trim$(Str$(empresa.ao)) & ".NOM"
+        Else
+            nombreArchivo = UCase$(Left$(Combo1.Text, 3)) & "2" & Trim$(Str$(empresa.ao)) & ".NOM"
+        End If
+    Else
+        N_ormal = 1
+        If Trim$(Text1.Text) = "" Then Exit Sub
+        nombreArchivo = Trim$(Text1.Text) & ".NOM"
+    End If
+
+    rutaCompleta = fso.BuildPath(Form1.Dir1.Path, nombreArchivo)
+    If fso.FileExists(rutaCompleta) Then
+        Close 2, 6, 8, 12, 14
+        Me.Hide
+        Form1.AbrirNominaEnVisor rutaCompleta
+        Exit Sub
+    End If
+
+    mRutaNominaActiva = ""
+    
+    If capturaCompleta Then
+        generarNominaGeneral
+    Else
+        generarNominas
+        If recalcular Then FuncionImpuesto
+    End If
+    archiva_o = 1
+    FijarDatosCaptura
+    Exit Sub
+ErrorCaptura:
+    ProgressBar1.Visible = False
+    MsgBox "No fue posible iniciar la captura." & vbCrLf & Err.Description, vbExclamation, "Captura de Nomina"
 End Sub
 
 Private Sub ReleaseObjects(o_Excel As Object, o_Libro As Object, o_Hoja As Object)
@@ -1344,7 +1378,7 @@ Sub TituloCompl()
 End Sub
 
 Private Sub Capcf_Click()
-   NOMCF2.Show
+    NOMCF2.Show
 End Sub
 
 Private Sub CapDetImp_Click()
@@ -1447,11 +1481,11 @@ Private Sub CapInrt_Click()
 End Sub
 
 Private Sub capturaGeneral_Click()
-    generarNominaGeneral
+    IniciarCapturaControlada True
 End Sub
 
 Private Sub CFDI2_Click()
-  NOMCF2.Show
+    NOMCF2.Show
 End Sub
 
 Private Sub cheajte_Click(Index As Integer)
@@ -1564,47 +1598,54 @@ Private Sub exportar_Click(Index As Integer)
 End Sub
 
 Public Sub FlexGrid_To_Excel(TheFlexgrid As MSFlexGrid, Optional GridStyle As Integer = 1, Optional WorkSheetName As String)
-Dim objXL As New excel.Application
-Dim wbXL As New excel.Workbook
-Dim wsXL As New excel.Worksheet
-    
-    If Not IsObject(objXL) Then
-        MsgBox "Necesitas tener instalado Microsft Excel en tu equipo", vbExclamation, "Haresoftware - Export to Excel Function"
-        Exit Sub
-    End If
-    
-    On Error Resume Next
-    
-    ' Open Excel
+
+    Dim objXL As Object
+    Dim wbXL As Object
+    Dim wsXL As Object
+    Dim intRow As Long
+    Dim intCol As Long
+    Dim j As Long
+
+    On Error GoTo ErrHandler
+
+    'Crear la instancia de Excel
+    Set objXL = CreateObject("Excel.Application")
+
     objXL.Visible = True
+
     Set wbXL = objXL.Workbooks.Add
     Set wsXL = objXL.ActiveSheet
-    
-    ' name the worksheet
-    With wsXL
-        If Not WorkSheetName = "" Then
-            .name = WorkSheetName
-        End If
-    End With
-    
-    ' Este for imprime toda la grid
-    'For intRow = 1 To TheFlexgrid.Rows - 1
-    '    For intCol = 0 To TheFlexgrid.Cols
-    '        With TheFlexgrid
-    '            wsXL.Cells(intRow, intCol).Value = .TextMatrix(intRow, intCol)
-    '        End With
-    '    Next
-    'Next
-    
+
+    'Nombre de la hoja
+    If WorkSheetName <> "" Then
+        wsXL.name = WorkSheetName
+    End If
+
+    'Exportar datos
     For intRow = 1 To TheFlexgrid.Rows - 1
         j = 1
         For intCol = 0 To 1
-            With TheFlexgrid
-                wsXL.Cells(intRow, j).Value = .TextMatrix(intRow, intCol)
-            End With
+            wsXL.Cells(intRow, j).Value = TheFlexgrid.TextMatrix(intRow, intCol)
             j = j + 1
-        Next
-    Next
+        Next intCol
+    Next intRow
+
+    Exit Sub
+
+ErrHandler:
+    MsgBox "Necesitas tener instalado Microsoft Excel en tu equipo." & vbCrLf & _
+           "Detalle: " & Err.Description, _
+           vbExclamation, _
+           "Exportar a Excel"
+
+    Set wsXL = Nothing
+    Set wbXL = Nothing
+
+    If Not objXL Is Nothing Then
+        objXL.Quit
+    End If
+
+    Set objXL = Nothing
 
 End Sub
 Private Sub Form_Resize()
@@ -1613,8 +1654,12 @@ Private Sub Form_Resize()
 End Sub
 
 Private Sub Form_Unload(Cancel As Integer)
-    capnosal_Click 1
+    On Error Resume Next
+    Clipboard.Clear
+    Close 2, 3, 4, 5, 6, 8, 12, 14, 95
+    mRutaNominaActiva = ""
     Form1.Show
+    On Error GoTo 0
 End Sub
 
 Private Sub GenBan_Click(Index As Integer)
@@ -1622,6 +1667,7 @@ Private Sub GenBan_Click(Index As Integer)
 End Sub
 
 Private Sub funcionPegar_Click()
+    If Not PuedeEditarNominaActiva() Then Exit Sub
     Dim DeAqui As Integer
     Dim RetornoCarro As Long
     Dim InicioCopia As Long
@@ -1637,15 +1683,15 @@ Private Sub funcionPegar_Click()
     InIPGr = InicioCopia
     InIPGc = RetornoCarro
 
-    If ConNom1.Rows = ConNom1.Rows - 3 Then
-        Exit Sub
-    End If
+    'Impedir pegado fuera de los empleados
+    If Not FilaCapturaValida() Then Exit Sub
 
     If temporal <> "" Then
         Clipboard.Clear
         DeAqui = 1
 
         For i = 1 To Len(temporal)
+            If Not FilaCapturaValida() Then Exit For
             Select Case Mid(temporal, i, 1)
                 Case Chr(13)
                     ' Verificar si el texto es un número antes de asignarlo
@@ -2314,8 +2360,8 @@ On Error GoTo manejadorError
     Printer.FontSize = antes
     Printer.FontName = anntes$
 Next i
-    GoTo salida
-salida:
+    GoTo Salida
+Salida:
   Printer.FontName = nomb_e
    Printer.FontSize = tama_o
 
@@ -2755,10 +2801,12 @@ Sub checanum(camcol, datoret As Currency)
    
    ConNom1.Col = antecol
 End Sub
+
 Sub checar()
-Rem On Error GoTo manejador
-  datoper
-  If regtro > 0 Then
+    If Not FilaCapturaValida() Then Exit Sub
+    If Not PuedeEditarNominaActiva() Then Exit Sub
+    datoper
+    If regtro > 0 Then
     Select Case ConNom1.Col
          Case 2
               diat = dato_ent
@@ -2798,91 +2846,75 @@ Rem On Error GoTo manejador
                     ConNom1.Text = Format(dato_sal, z1$)
               End Select
             Else
-              If ComboEspecial.ListIndex = 0 Then
-                  Select Case ruta
-                     Case 4
-                        dato_sal = dato_ent
-                        ConNom1.Col = ruta
-                        ConNom1.Text = Format(dato_sal, z1$)
-                     Case 5
-                        If N_ormal = 1 And ConNom1.Col = 5 Then
-                            If dato_ent > exento Then
-                                dato_sal = dato_ent - exento
-                                ConNom1.TextMatrix(ConNom1.Row, 10) = Format(exento, z1)
-                                Text2.Text = dato_sal
-                                ConNom1.TextMatrix(ConNom1.Row, 5) = Format(dato_sal, z1)
-                            Else
-                                ConNom1.TextMatrix(ConNom1.Row, 10) = Format(dato_ent, z1)
-                                Text2.Text = 0
-                                ConNom1.TextMatrix(ConNom1.Row, 5) = Format(0, z1)
-                            End If
-                         End If
-                     Case 6
-                        Dim utilidad As Currency
-                        
-                        dato_sal = dato_ent
-                        ConNom1.Col = ruta
-                        ConNom1.Text = Format(dato_sal, z1$)
-                        
-                        utilidad = ConNom1.TextMatrix(ConNom1.Row, 6)
-                        utilidad = utilidad - exento
-                        ConNom1.TextMatrix(ConNom1.Row, 6) = Format(utilidad, z1)
-                        ConNom1.TextMatrix(ConNom1.Row, 10) = Format(exento, z1)
-                        
-                        If utilidad < 0 Then
-                            ConNom1.TextMatrix(ConNom1.Row, 6) = Format(0.01, z1)
-                            ConNom1.TextMatrix(ConNom1.Row, 10) = Format(dato_sal, z1)
+              Select Case ruta
+                 Case 4
+                    dato_sal = dato_ent
+                    ConNom1.Col = ruta
+                    ConNom1.Text = Format(dato_sal, z1$)
+                 Case 5
+                    If N_ormal = 1 And ConNom1.Col = 5 Then
+                        If dato_ent > exento Then
+                            dato_sal = dato_ent - exento
+                            ConNom1.TextMatrix(ConNom1.Row, 10) = Format(exento, z1)
+                            Text2.Text = dato_sal
+                            ConNom1.TextMatrix(ConNom1.Row, 5) = Format(dato_sal, z1)
+                        Else
+                            ConNom1.TextMatrix(ConNom1.Row, 10) = Format(dato_ent, z1)
+                            Text2.Text = 0
+                            ConNom1.TextMatrix(ConNom1.Row, 5) = Format(0, z1)
                         End If
-                  End Select
-              Else
-                  ' Liquidaciones (Valor Directo) sin exenciones en captura manual
-                  dato_sal = dato_ent
-                  ConNom1.Col = ruta
-                  ConNom1.Text = Format(dato_sal, z1$)
-                  If ruta = 5 Or ruta = 6 Then
-                      ConNom1.TextMatrix(ConNom1.Row, 10) = Format(0, z1)
-                  End If
-              End If
+                     End If
+                 Case 6
+                    Dim utilidad As Currency
+                    
+                    dato_sal = dato_ent
+                    ConNom1.Col = ruta
+                    ConNom1.Text = Format(dato_sal, z1$)
+                    
+                    utilidad = ConNom1.TextMatrix(ConNom1.Row, 6)
+                    utilidad = utilidad - exento
+                    ConNom1.TextMatrix(ConNom1.Row, 6) = Format(utilidad, z1)
+                    ConNom1.TextMatrix(ConNom1.Row, 10) = Format(exento, z1)
+                    
+                    If utilidad < 0 Then
+                        ConNom1.TextMatrix(ConNom1.Row, 6) = Format(0.01, z1)
+                        ConNom1.TextMatrix(ConNom1.Row, 10) = Format(dato_sal, z1)
+                    End If
+                 End Select
            End If
          
          Case 7, 9
-              If N_ormal = 1 And ComboEspecial.ListIndex = 1 And ruta = 7 Then
-                  ' Liquidaciones: IndemnizaciÃ³n directa en columna 7
-                  ConNom1.Col = ruta
-                  ConNom1.Text = Format(dato_ent, z1$)
-              Else
-                  aoingr = Val(Mid$(personal.fal, 7, 4))
-                  If aoingr < 1900 Then
-                      antig = 1
-                      Else
-                      antig = CalcularAntiguedad(personal.fal)
-                  End If
-                  facto = 0
-                  factor antig, facto
-                  
-                  dato_sal = 0
-                  checanum 2, dato_sal
-                  Select Case ruta
-                     Case 7
-                        If dato_ent = 0 Or dato_sal = 0 Then
-                           personal.viat = 0
-                           Else
-                           personal.viat = dato_ent / dato_sal
-                         End If
-                     Case 9
-                        If dato_ent = 0 Or dato_sal = 0 Then
-                           personal.otras = 0
-                           Else
-                           personal.otras = dato_ent / dato_sal
-                         End If
-                  End Select
-                  
-                  personal.integrado = (personal.ingr * facto) + personal.viat + personal.otras
-                  If personal.integrado > (empresa.sm * 25) Then personal.integrado = (empresa.sm * 25)
-                  MsgBox "El salario integrado en el archivo de personal fue cambiado", vbexclamacion
-                  Put 2, regtro, personal
-                  ConNom1.Col = ruta: ConNom1.Text = Format(dato_ent, z1$)
+              aoingr = Val(Mid$(personal.fal, 7, 4))
+              If aoingr < 1900 Then
+                  antig = 1
+                  Else
+                  antig = CalcularAntiguedad(personal.fal)
               End If
+               facto = 0
+               factor antig, facto
+               
+               dato_sal = 0
+               checanum 2, dato_sal
+               Select Case ruta
+                  Case 7
+                     If dato_ent = 0 Or dato_sal = 0 Then
+                        personal.viat = 0
+                        Else
+                        personal.viat = dato_ent / dato_sal
+                      End If
+                  Case 9
+                     If dato_ent = 0 Or dato_sal = 0 Then
+                        personal.otras = 0
+                        Else
+                        personal.otras = dato_ent / dato_sal
+                      End If
+               End Select
+               
+               personal.integrado = (personal.ingr * facto) + personal.viat + personal.otras
+               If personal.integrado > (empresa.sm * 25) Then personal.integrado = (empresa.sm * 25)
+               MsgBox "El salario integrado en el archivo de personal fue cambiado", vbexclamacion
+               Put 2, regtro, personal
+               ConNom1.Col = ruta: ConNom1.Text = Format(dato_ent, z1$)
                Case 12
                respuesta = MsgBox("Si modifica esta celda ya no se efectuara el calculo de la retencion", vbYesNo + vbExclamation + vbDefaultButton2, "Mensaje de Nomina")
                If respuesta = vbYes Then
@@ -3153,9 +3185,12 @@ saltaAnual:
         ConNom1.TextMatrix(li, 13) = ""
         ConNom1.TextMatrix(li, 14) = ""
     End If
-    
     ConNom1.Col = 10
-    If ConNom1.TextMatrix(li, 10) <> "" Then sum(1) = sum(1) + ConNom1.TextMatrix(li, 10)
+
+    'Integrar percepcion exenta
+    If IsNumeric(ConNom1.TextMatrix(li, 10)) Then
+        sum(1) = sum(1) + CCur(ConNom1.TextMatrix(li, 10))
+    End If
     If sum(1) Then
         ConNom1.TextMatrix(li, 11) = Format(sum(1), z1$)
     Else
@@ -3265,7 +3300,12 @@ Sub carganom()
     ii = ii + 1: Rem 10 Percepción exenta
     
     ingresos = nomina.sueldo + nomina.hs_nor + nomina.hs_dbl + nomina.hs_tri + nomina.aguin + nomina.ptu + nomina.viaticos + nomina.pvac + nomina.otras + nomina.exentos
-    If ingresos <> 0 Then ConNom1.TextMatrix(li, 11) = Format(ingresos, z1$) Else ConNom1.TextMatrix(li, ii) = ""
+    
+    If ingresos <> 0 Then
+        ConNom1.TextMatrix(li, 11) = Format(ingresos, z1$)
+    Else
+        ConNom1.TextMatrix(li, ii) = ""
+    End If
     ii = ii + 1: Rem 11 Suma de los ingresos
     
     If nomina.ispt <> 0 Then ConNom1.TextMatrix(li, 12) = Format(nomina.ispt, z1$) Else ConNom1.TextMatrix(li, ii) = ""
@@ -3322,47 +3362,28 @@ Sub define()
    ConNom1.Col = 1: ConNom1.CellAlignment = 4: ConNom1.ColWidth(1) = 3500: ConNom1.Text = "Nombre"
    ConNom1.Col = 2: ConNom1.CellAlignment = 4: ConNom1.ColWidth(2) = 1200: ConNom1.Text = "dias T."
    ConNom1.Col = 3: ConNom1.CellAlignment = 4: ConNom1.ColWidth(3) = 1200: ConNom1.Text = "Sueldo"
-   ConNom1.Col = 4: ConNom1.CellAlignment = 4: ConNom1.ColWidth(4) = 1200
-   If N_ormal = 0 Then
-       ConNom1.Text = "hs.Norm."
-   Else
-       If ComboEspecial.ListIndex = 0 Then
-           ConNom1.Text = "hs.Norm."
-      
-   End If
-   
+   ConNom1.Col = 4: ConNom1.CellAlignment = 4: ConNom1.ColWidth(4) = 1200: ConNom1.Text = "hs.Norm."
    ConNom1.Col = 5: ConNom1.CellAlignment = 4: ConNom1.ColWidth(5) = 1200
-   If N_ormal = 0 Then
-       ConNom1.Text = "hs.Dobles"
-   Else
-       If ComboEspecial.ListIndex = 0 Then
-           ConNom1.Text = "Aguinaldo"
-       Else
-           ConNom1.Text = "Compensac."
-       End If
-   End If
-   
-   ConNom1.Col = 6: ConNom1.CellAlignment = 4: ConNom1.ColWidth(6) = 1200
-   If N_ormal = 0 Then
-       ConNom1.Text = "hs.Triples"
-   Else
-       If ComboEspecial.ListIndex = 0 Then
-           ConNom1.Text = "Ptu"
-       Else
-           ConNom1.Text = "P. Antig" & Chr(252) & "edad"
-       End If
-   End If
-   
-   ConNom1.Col = 7: ConNom1.CellAlignment = 4: ConNom1.ColWidth(7) = 1200
-   If N_ormal = 0 Then
-       ConNom1.Text = "O.F."
-   Else
-       If ComboEspecial.ListIndex = 0 Then
-           ConNom1.Text = "Bono"
-       Else
-           ConNom1.Text = "Indemnizac."
-       End If
-   End If
+    
+    If N_ormal = 0 Then
+        ConNom1.Text = "hs.Dobles"
+    Else
+        ConNom1.Text = "Aguinaldo"
+    End If
+    
+    ConNom1.Col = 6: ConNom1.CellAlignment = 4: ConNom1.ColWidth(6) = 1200
+    
+    If N_ormal = 0 Then
+        ConNom1.Text = "hs.Triples"
+    Else
+        ConNom1.Text = "Ptu"
+    End If
+    
+    If N_ormal = 0 Then
+        ConNom1.Col = 7: ConNom1.CellAlignment = 4: ConNom1.ColWidth(7) = 1200: ConNom1.Text = "O.F."
+    Else
+        ConNom1.Col = 7: ConNom1.CellAlignment = 4: ConNom1.ColWidth(7) = 1200: ConNom1.Text = "Premio punt."
+    End If
    
     ConNom1.Col = 8: ConNom1.CellAlignment = 4: ConNom1.ColWidth(8) = 1200: ConNom1.Text = "P.Vacac."
     ConNom1.Col = 9: ConNom1.CellAlignment = 4: ConNom1.ColWidth(9) = 1200: ConNom1.Text = "Otras"
@@ -3483,19 +3504,92 @@ Sub genenom(gg)
     locobra
     
  End Sub
- 
+
+Private Function AvisoExentosCFDI() As String
+
+    Dim fila As Long
+    Dim columna As Long
+    Dim conceptos As Integer
+    Dim importe As Currency
+
+    AvisoExentosCFDI = ""
+
+    If N_ormal <> 0 Then Exit Function
+
+    For fila = 1 To limite
+        If Val(ConNom1.TextMatrix(fila, 0)) > 0 Then
+            If IsNumeric(ConNom1.TextMatrix(fila, 10)) Then
+                If CCur(ConNom1.TextMatrix(fila, 10)) > 0 Then
+                    conceptos = 0
+                    For columna = 7 To 9
+                        If IsNumeric(ConNom1.TextMatrix(fila, columna)) Then
+                            importe = CCur(ConNom1.TextMatrix(fila, columna))
+                            If importe > 0 Then
+                                conceptos = conceptos + 1
+                            End If
+                        End If
+                    Next columna
+                    If conceptos > 1 Then
+                        AvisoExentosCFDI = "Existen empleados con mas de un concepto de percepcion." & vbCrLf & "Realice manualmente la distribucion de las percepciones exentas en la plantilla de CFDI."
+                        Exit Function
+                    End If
+                End If
+            End If
+        End If
+    Next fila
+End Function
 Private Sub archnom_Click(Index As Integer)
+    Dim avisoCFDI As String
+    Dim mensajeArchivo As String
+    Dim plazo As String
+    Dim datosControl As ControlFechaNomina
+    Dim registrosArchivo As Long
+    Dim filaValidacion As Long
+    Dim registroValidacion As Long
+
+    If Not PuedeEditarNominaActiva() Then
+        MsgBox "La nomina ya no permite modificaciones.", vbInformation, "Captura de Nomina"
+        Exit Sub
+    End If
+
+    If LeerControlNomina(mRutaNominaActiva, datosControl) <> 1 Then
+        Exit Sub
+    End If
+
     Text4.Text = ""
-    Close 6:: Dm = LOF(2) / Len(personal)
-    Open Arch$ For Random As 6 Len = Len(nomina)
+
+    Close #6
+
+    Dm = LOF(2) / Len(personal)
+
+    Open mRutaNominaActiva For Random Access Read Write As #6 Len = Len(nomina)
+
     nm = LOF(6) / Len(nomina)
+    
+        'Conservar registros de la nomina existente
+    If nm > 0 Then
+        registrosArchivo = nm
+    Else
+        registrosArchivo = Dm
+    End If
+
+    'Validar registros antes de escribir
+    For filaValidacion = 1 To limite
+        If IsNumeric(ConNom1.TextMatrix(filaValidacion, 0)) Then
+            registroValidacion = CLng(ConNom1.TextMatrix(filaValidacion, 0))
+            If registroValidacion < 1 Or registroValidacion > registrosArchivo Then
+                MsgBox "Existen registros que no pertenecen a esta nomina.", vbExclamation, "Captura de Nomina"
+                Exit Sub
+            End If
+        End If
+    Next filaValidacion
     
     colanti = ConNom1.Col
     renati = ConNom1.Row
     ConNom1.Col = 0
     ConNom1.Row = 1
     
-    For f = 1 To Dm
+    For f = 1 To registrosArchivo
      nomina.dias = 0: nomina.hsnor = 0: nomina.hs_no = 0
      nomina.hs_nor = 0: nomina.hs_dbl = 0: nomina.hs_tri = 0
      nomina.hsdbl = 0: nomina.hs_db = 0: nomina.hstri = 0
@@ -3530,29 +3624,8 @@ For f = 1 To limite
    If ConNom1.TextMatrix(f, 8) <> "" Then nomina.pvac = ConNom1.TextMatrix(f, 8) Else nomina.pvac = 0
    If ConNom1.TextMatrix(f, 9) <> "" Then nomina.otras = ConNom1.TextMatrix(f, 9) Else nomina.otras = 0
    If ConNom1.TextMatrix(f, 10) <> "" Then nomina.exentos = ConNom1.TextMatrix(f, 10) Else nomina.exentos = 0
-   
-   
+
    If ConNom1.TextMatrix(f, 12) <> "" Then nomina.ispt = ConNom1.TextMatrix(f, 12) Else nomina.ispt = 0
-   '''''''Codigo de Modificacion''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
-   
-   'If Option3 = True Then
-    'If ConNom1.TextMatrix(f, 12) <> "" Then nomina.ispt = ConNom1.TextMatrix(f, 12) Else nomina.ispt = 0
-   'End If
-   'If Option4 = True Then
-    
-    'mesNomina1 = Trim(Left(Combo1.Text, 3))
-    'AñoNomina1 = Right(Trim(Label7.Caption), 4)
-    'Close 39
-    'Open CStr(Trim(Form1.Dir1)) + "\" + mesNomina1 + "1" + AñoNomina1 + ".NOM" For Random As 39 Len = Len(nomina)
-    'Get 39, regtro, nomina
-    'ImpuestoAnteriorRetenido = nomina.ispt
-    'Close 39
-    
-    'If ConNom1.TextMatrix(f, 12) <> "" Then nomina.ispt = CCur(ConNom1.TextMatrix(f, 12)) - ImpuestoAnteriorRetenido Else nomina.ispt = 0
-   
-   'End If
-   '''''''''''''Codigo de Modificacion Termina'''''''''''''''''''''''''''''''''''
-   
    If ConNom1.TextMatrix(f, 13) <> "" Then nomina.crdsal = ConNom1.TextMatrix(f, 13) Else nomina.crdsal = 0
    If ConNom1.TextMatrix(f, 14) <> "" Then nomina.imss = ConNom1.TextMatrix(f, 14) Else nomina.imss = 0
    If ConNom1.TextMatrix(f, 15) <> "" Then nomina.prestamos = ConNom1.TextMatrix(f, 15) Else nomina.prestamos = 0
@@ -3562,14 +3635,27 @@ For f = 1 To limite
    Put 6, regtro, nomina
   End If
  Next f
-  archiva_o = 0
-  ConNom1.Col = colanti
-  ConNom1.Row = renati
-  ConNom1.SetFocus
+    archiva_o = 0
+    ConNom1.Col = colanti
+    ConNom1.Row = renati
+    ConNom1.SetFocus
 
-MsgBox ("Archivada con éxito!")
+    If datosControl.Tipo = 0 Then
+        plazo = "10 dias naturales."
+    Else
+        plazo = "1 año calendario."
+    End If
+
+    mensajeArchivo = "Archivada con éxito!" & vbCrLf & "Fecha limite: " & Format$(datosControl.FechaLimite, "dd/mm/yyyy hh:nn:ss") & vbCrLf & "Plazo: " & plazo
+    avisoCFDI = AvisoExentosCFDI()
+
+    If avisoCFDI <> "" Then
+        mensajeArchivo = mensajeArchivo & vbCrLf & vbCrLf & avisoCFDI
+        MsgBox mensajeArchivo, vbExclamation, "Captura de Nomina"
+    Else
+        MsgBox mensajeArchivo, vbInformation, "Captura de Nomina"
+    End If
 End Sub
-
 Private Sub cap_act_Click(Index As Integer)
     sumavert
 End Sub
@@ -3579,6 +3665,7 @@ Private Sub capacimp_Click(Index As Integer)
 End Sub
 
 Private Sub FuncionImpuesto()
+    If Not PuedeEditarNominaActiva() Then Exit Sub
     rrenat = ConNom1.Row
     rcolant = ConNom1.Col
      
@@ -3674,31 +3761,7 @@ Private Sub capnomnum_Click(Index As Integer)
 End Sub
 
 Private Sub capnosal_Click(Index As Integer)
-    Clipboard.Clear
-    
-On Error GoTo salidaverdad
-
-    If archiva_o <> 0 Then
-        responde = MsgBox("Desea salir sin Archivar ", vbYesNo + vbCritical + vbDefaultButton2)
-        If responde = vbYes Then
-            archiva_o = 0
-            ConNom1.Clear
-            Close 2: Close 3: Close 4: Close 5
-            Form8.Hide
-            Form1.Show
-        Else
-            If ConNom1.TextMatrix(1, 0) <> "" Then archnom_Click 1
-            ConNom1.Clear
-            Close 2: Close 3: Close 4: Close 5
-            Form8.Hide
-            Form1.Show
-        End If
-    End If
-    Exit Sub
-
-salidaverdad:
-    MsgBox "Ups! ocurio un error" & Err.Description, vbOKCancel, Err.Number
-
+    Unload Me
 End Sub
 
 Private Sub caprecind_Click(Index As Integer)
@@ -3721,6 +3784,25 @@ Private Sub caprecind_Click(Index As Integer)
         ConNom1.SetFocus
     Else
         MsgBox "Necesita Capturar Nomina para Imprimirla"
+    End If
+End Sub
+
+Private Sub Form_QueryUnload(Cancel As Integer, UnloadMode As Integer)
+    Dim respuesta As Integer
+    
+    If archiva_o <> 0 Then
+        respuesta = MsgBox("Desea salir sin Archivar", vbYesNoCancel + vbQuestion + vbDefaultButton2, "Captura de Nomina")
+        Select Case respuesta
+            Case vbYes
+                archiva_o = 0
+            Case vbNo
+                archnom_Click 2
+                If archiva_o <> 0 Then
+                    Cancel = 1
+                End If
+            Case vbCancel
+                Cancel = 1
+        End Select
     End If
 End Sub
 
@@ -3747,17 +3829,16 @@ Private Sub Combo1_Click()
 End Sub
 
 Private Sub Combo1_Change()
+    If mRestaurandoNomina Then Exit Sub
 
     meselegido = Combo1.ListIndex + 1
     
     If Option3 = True Then
         Label7.Caption = "Nomina de la 1a.quincena de " + Combo1.Text + " de " + Str$(empresa.ao)
         dia_pago = 15 - 1
-        
     ElseIf Option4 = True Then
         Label7.Caption = "Nomina de la 2a.quincena de " + Combo1.Text + " de " + Str$(empresa.ao)
         dia_pago = dd(meselegido) - 1
-      
         If meselegido = 12 Then
             respuesta = MsgBox("Desea hacer Calculo Anual", vbCritical + vbYesNo, "Captura Ultima Nomina")
             If respuesta = vbYes Then
@@ -3767,7 +3848,6 @@ Private Sub Combo1_Change()
             End If
         End If
     End If
-
 End Sub
 
 Private Sub Combo1_dblClick()
@@ -3786,6 +3866,23 @@ Private Sub Combo1_KeyPress(KeyAscii As Integer)
     End If
 End Sub
 
+Private Function FilaCapturaValida() As Boolean
+    FilaCapturaValida = False
+
+    'Excluir encabezados, sumas y filas vacias
+    If ConNom1.Row < 1 Then Exit Function
+    If ConNom1.Row > limite Then Exit Function
+
+    'Verificar registro de empleado
+    If Not IsNumeric(ConNom1.TextMatrix(ConNom1.Row, 0)) Then
+        Exit Function
+    End If
+    If Val(ConNom1.TextMatrix(ConNom1.Row, 0)) <= 0 Then
+        Exit Function
+    End If
+    FilaCapturaValida = True
+End Function
+
 Private Sub ConNom1_EnterCell()
     If ConNom1.Col > 1 And ConNom1.Row > 0 Then
         ConNom1.CellBackColor = &H80FF80
@@ -3793,27 +3890,73 @@ Private Sub ConNom1_EnterCell()
 End Sub
 
 Private Sub ConNom1_KeyDown(KeyCode As Integer, Shift As Integer)
-       Select Case KeyCode
-            Case vbKeyDelete
-                ConNom1.Text = ""
-                checar
-            Case vbKeyF2
-                Text2.Text = ConNom1.Text
-                Text2.SetFocus
-       End Select
+    Select Case KeyCode
+        Case vbKeyDelete, vbKeyF2
+            If Not FilaCapturaValida() Then
+                KeyCode = 0
+                Exit Sub
+            End If
+            If Not PuedeEditarNominaActiva() Then
+                KeyCode = 0
+                Exit Sub
+            End If
+    End Select
+
+    Select Case KeyCode
+        Case vbKeyDelete
+            ConNom1.Text = ""
+            checar
+        Case vbKeyF2
+            'Guardar valor anterior
+            valcelant = ConNom1.Text
+            Text2.SetFocus
+            Text2.Text = CStr(valcelant)
+
+            'Posicionar cursor al final
+            Text2.SelStart = Len(Text2.Text)
+            Text2.SelLength = 0
+    End Select
 End Sub
 
 Private Sub ConNom1_KeyPress(KeyAscii As Integer)
-         If IsNumeric(ConNom1.Text) Then
-            Nu_mero = ConNom1.Text
-            valcelant = Nu_mero
-            Else
-            valcelant = ConNom1.Text
-         End If
-         If KeyAscii <> 13 Then
-            Text2.Text = Chr$(KeyAscii)
-            Text2.SetFocus
-         End If
+    If Not FilaCapturaValida() Then
+        KeyAscii = 0
+        Exit Sub
+    End If
+    If Not PuedeEditarNominaActiva() Then
+        KeyAscii = 0
+        Exit Sub
+    End If
+    'Permitir solamente numeros y punto decimal
+    Select Case KeyAscii
+        Case 48 To 57, 46
+        Case Else
+            KeyAscii = 0
+            Exit Sub
+    End Select
+
+    'Guardar valor anterior
+    If IsNumeric(ConNom1.Text) Then
+        Nu_mero = ConNom1.Text
+        valcelant = Nu_mero
+    Else
+        valcelant = ConNom1.Text
+    End If
+
+    Text2.SetFocus
+
+    'Iniciar captura
+    If KeyAscii = 46 Then
+        Text2.Text = "0."
+    Else
+        Text2.Text = Chr$(KeyAscii)
+    End If
+
+    Text2.SelStart = Len(Text2.Text)
+    Text2.SelLength = 0
+
+    KeyAscii = 0
+
 End Sub
 
 Private Sub ConNom1_LeaveCell()
@@ -3823,15 +3966,13 @@ Private Sub ConNom1_LeaveCell()
 End Sub
 
 Private Sub ConNom1_RowColChange()
-        Text2.Text = ConNom1.Text
+    Text2.Locked = Not FilaCapturaValida()
+    Text2.Text = ConNom1.Text
 End Sub
-
 
 Public Sub main()
-    ' Funcion que viene desde el form1
-    generarNominas
+    IniciarCapturaControlada False, False
 End Sub
-
 
 Private Sub generarNominas()
     ProgressBar1.Visible = True
@@ -3878,6 +4019,7 @@ Private Sub generarNominas()
     
     MiFecha = mif$
     checa_fecha MiFecha, 0, 0
+    RegistrarInicioNomina
     
     ' Abre archivos necesarios para Nomina
     Close 6
@@ -4078,6 +4220,7 @@ Private Sub generarNominaGeneral()
     
     MiFecha = mif$
     checa_fecha MiFecha, 0, 0
+    RegistrarInicioNomina
     
     ' Abre archivos necesarios para Nomina
     Close 6: Open Arch$ For Random As 6 Len = Len(nomina): nm = LOF(6) / Len(nomina)
@@ -4234,6 +4377,7 @@ End Sub
 
 
 Private Sub Option1_GotFocus()
+    If mRestaurandoNomina Then Exit Sub
     If Option1 = True Then
         N_ormal = 0
         Option3.SetFocus
@@ -4241,25 +4385,22 @@ Private Sub Option1_GotFocus()
 End Sub
 
 Private Sub Option1_Click()
-    Combo1.locked = False
+    If mRestaurandoNomina Then Exit Sub
+    Combo1.Locked = False
     Combo1.Visible = True
-    ComboEspecial.Visible = False
 End Sub
 
 Private Sub Option2_Click()
+    If mRestaurandoNomina Then Exit Sub
 On Error GoTo errorManejador
     If Option2 = True Then
         Option3 = False
         Option4 = False
+        Text1.SetFocus
         N_ormal = 1
         dia_pago = 15 - 1
-        Combo1.locked = True
+        Combo1.Locked = True
         Combo1.Visible = False
-        
-        ComboEspecial.Visible = True
-        ActualizarPrefijo
-        ActualizarEncabezados
-        Text1.SetFocus
     End If
 Exit Sub
 
@@ -4273,18 +4414,19 @@ Public Sub presionarOption2()
 End Sub
 
 Private Sub Option3_Click()
+    If mRestaurandoNomina Then Exit Sub
      If meselegido = 0 Then meselegido = 1
      If Option3 = True Then
           Label7.Caption = "Nomina de la 1a.quincena " + Combo1.Text + Str$(empresa.ao)
           dia_pago = 15 - 1
           Combo1.Visible = True
-          Combo1.locked = False
-          ComboEspecial.Visible = False
+          Combo1.Locked = False
           Combo1.SetFocus
      End If
 End Sub
 
 Private Sub Option4_Click()
+    If mRestaurandoNomina Then Exit Sub
      If meselegido = 0 Then meselegido = 1
      If Option4 = True Then
         Label7.Caption = "Nomina de la 2a.quincena " + Combo1.Text + Str$(empresa.ao)
@@ -4299,7 +4441,6 @@ Private Sub Option4_Click()
               End If
          End If
         Combo1.Visible = True
-        ComboEspecial.Visible = False
         Combo1.SetFocus
      End If
 End Sub
@@ -4308,14 +4449,6 @@ Private Sub Text1_KeyPress(KeyAscii As Integer)
   If KeyAscii = 13 Then
       Text1.Text = UCase(Text1.Text)
       If Len(Text1.Text) > 1 Then
-          If N_ormal = 1 Then
-              If UCase(Left(Text1.Text, 3)) = "LIQ" Then
-                  ComboEspecial.ListIndex = 1
-              ElseIf UCase(Left(Text1.Text, 3)) = "ESP" Then
-                  ComboEspecial.ListIndex = 0
-              End If
-              ActualizarEncabezados
-          End If
           Label7.Caption = Text1.Text + " " + Str$(empresa.ao)
           Option1 = False
           Rem Option2 = False
@@ -4335,18 +4468,40 @@ End Sub
 Public Sub presionarEnterForm8()
     Text1_KeyPress 13
 End Sub
+
 Private Sub Text2_Change()
+    If Not FilaCapturaValida() Then Exit Sub
     ConNom1.Text = Text2.Text
 End Sub
+
 Private Sub Text2_GotFocus()
- On Error Resume Next
-     antiguo = ConNom1.Col
-     ConNom1.Col = 1: ConNom1.CellBackColor = &H80FF80
-     ConNom1.Col = antiguo
-     SendKeys "{end}"
+    On Error Resume Next
+
+    Text2.Locked = Not FilaCapturaValida()
+
+    If Text2.Locked Then Exit Sub
+
+    antiguo = ConNom1.Col
+    ConNom1.Col = 1
+    ConNom1.CellBackColor = &H80FF80
+    ConNom1.Col = antiguo
+
+    'Posicionar cursor al final
+    Text2.SelStart = Len(Text2.Text)
+    Text2.SelLength = 0
 End Sub
 
 Private Sub Text2_KeyDown(KeyCode As Integer, Shift As Integer)
+    If Not FilaCapturaValida() Then
+        If KeyCode = vbKeyEscape Or KeyCode = vbKeyDelete Then
+            KeyCode = 0
+        End If
+        Exit Sub
+    End If
+    If Not PuedeEditarNominaActiva() Then
+        KeyCode = 0
+        Exit Sub
+    End If
       Select Case KeyCode
          Case vbKeyEscape
            Text2.Text = ""
@@ -4357,17 +4512,57 @@ Private Sub Text2_KeyDown(KeyCode As Integer, Shift As Integer)
 End Sub
 
 Private Sub Text2_KeyPress(KeyAscii As Integer)
-   Dim aguinaldo As Currency
-   Dim exentoLocal As Currency
-   Dim montoTemporal As Currency
-
-    If KeyAscii = 13 Then
-         ConNom1.Text = Text2.Text
-         checar
-         archiva_o = 1
-         ConNom1.SetFocus
+    Dim textoRestante As String
+    
+    If Not FilaCapturaValida() Then
+        KeyAscii = 0
+        Exit Sub
     End If
     
+    If Not PuedeEditarNominaActiva() Then
+        KeyAscii = 0
+        Exit Sub
+    End If
+    Select Case KeyAscii
+
+        Case 13
+            'Confirmar captura
+            KeyAscii = 0
+
+            If Text2.Text = "." Then
+                Text2.Text = "0"
+            End If
+
+            ConNom1.Text = Text2.Text
+            checar
+            archiva_o = 1
+            ConNom1.SetFocus
+
+        Case 8, 9, 27
+            'Permitir Backspace, Tab y Escape
+
+        Case 48 To 57
+            'Permitir numeros
+
+        Case 46
+            'Excluir texto seleccionado
+            textoRestante = Left$(Text2.Text, Text2.SelStart) & Mid$(Text2.Text, Text2.SelStart + Text2.SelLength + 1)
+
+            'Permitir un solo punto decimal
+            If InStr(1, textoRestante, ".") > 0 Then
+                KeyAscii = 0
+
+            ElseIf Len(textoRestante) = 0 Then
+                Text2.Text = "0."
+                Text2.SelStart = Len(Text2.Text)
+                Text2.SelLength = 0
+                KeyAscii = 0
+            End If
+
+        Case Else
+            'Bloquear caracteres no permitidos
+            KeyAscii = 0
+    End Select
 End Sub
 
 Private Sub Text2_LostFocus()
@@ -4556,67 +4751,228 @@ Private Sub Text4_KeyPress(KeyAscii As Integer)
     End If
 End Sub
 
-Private Sub ComboEspecial_Click()
-    ActualizarEncabezados
-    ActualizarPrefijo
-End Sub
+Public Property Get TieneCapturaPendiente() As Boolean
+    TieneCapturaPendiente = (archiva_o <> 0)
+End Property
 
-Private Sub ActualizarPrefijo()
-    If N_ormal = 1 Then
-        Dim prefix As String
-        If ComboEspecial.ListIndex = 0 Then
-            prefix = "ESP"
-        Else
-            prefix = "LIQ"
-        End If
-        Text1.locked = False
-        Text1.Text = prefix
-        Text1.selStart = Len(prefix)
+Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
+
+    Dim datosControl As ControlFechaNomina
+    Dim fso As Object
+    Dim rutaEmpresa As String
+    Dim rutaComplemento As String
+    Dim nombreArchivo As String
+    Dim registros As Long
+    Dim registro As Long
+    Dim hayDatos As Variant
+    Dim descripcionError As String
+    Dim totalMaestro As Long
+    Dim totalCmp As Long
+    Dim totalBnx As Long
+    On Error GoTo ErrorCarga
+
+    CargarEdicionArchivada = False
+
+    archiva_o = 0
+    mRutaNominaActiva = ""
+    mRestaurandoNomina = True
+
+    If Not NominaPuedeModificarse(rutaNomina) Then
+        GoTo SinPermiso
     End If
-End Sub
+    If LeerControlNomina(rutaNomina, datosControl) <> 1 Then
+        GoTo SinPermiso
+    End If
 
-Public Sub ActualizarEncabezados()
-    On Error Resume Next
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    rutaEmpresa = fso.GetParentFolderName(rutaNomina)
+    nombreArchivo = fso.GetFileName(rutaNomina)
+
+    If StrComp(rutaEmpresa, Form1.Dir1.Path, vbTextCompare) <> 0 Then
+        GoTo SinPermiso
+    End If
+    If datosControl.Anio <> empresa.ao Then
+        Err.Raise vbObjectError + 704, "Captura de Nomina", "La nomina corresponde a otro ejercicio."
+    End If
+
+    If datosControl.Mes < 1 Or datosControl.Mes > 12 Then
+        GoTo SinPermiso
+    End If
+
+    ChDir rutaEmpresa
+
+    'Restaurar datos originales de captura
+    N_ormal = datosControl.Tipo
+    Option1.Value = (N_ormal = 0)
+    Option2.Value = (N_ormal = 1)
+    Combo1.ListIndex = datosControl.Mes - 1
+    Option3.Value = False
+    Option4.Value = False
+
     If N_ormal = 0 Then
-        ConNom1.TextMatrix(0, 4) = "hs.Norm."
-        ConNom1.TextMatrix(0, 5) = "hs.Dobles"
-        ConNom1.TextMatrix(0, 6) = "hs.Triples"
-        ConNom1.TextMatrix(0, 7) = "O.F."
+        Option3.Value = (datosControl.Quincena = 1)
+        Option4.Value = (datosControl.Quincena = 2)
+        Combo1.Visible = True
+        Text1.Text = ""
+        diat = 15
     Else
-        If ComboEspecial.ListIndex = 0 Then
-            ConNom1.TextMatrix(0, 4) = "hs.Norm."
-            ConNom1.TextMatrix(0, 5) = "Aguinaldo"
-            ConNom1.TextMatrix(0, 6) = "Ptu"
-            ConNom1.TextMatrix(0, 7) = "Bono"
-        Else
-            ConNom1.TextMatrix(0, 4) = "hs.Norm"
-            ConNom1.TextMatrix(0, 5) = "Compensac."
-            ConNom1.TextMatrix(0, 6) = "P. Antig" & Chr(252) & "edad"
-            ConNom1.TextMatrix(0, 7) = "Indemnizac."
-        End If
+        Text1.Text = Left$(nombreArchivo, Len(nombreArchivo) - 4)
+        Combo1.Visible = False
+        diat = 0
     End If
-End Sub
 
-Private Sub Text1_Change()
-    If N_ormal = 1 Then
-        Dim prefix As String
-        If ComboEspecial.ListIndex = 0 Then
-            prefix = "ESP"
-        Else
-            prefix = "LIQ"
-        End If
-        
-        If Len(Text1.Text) < Len(prefix) Or UCase(Left(Text1.Text, Len(prefix))) <> prefix Then
-            Dim selStart As Integer
-            selStart = Text1.selStart
-            Text1.Text = prefix & Mid(Text1.Text, Len(prefix) + 1)
-            If selStart < Len(prefix) Then
-                Text1.selStart = Len(prefix)
-            Else
-                Text1.selStart = selStart
+    meselegido = datosControl.Mes
+    dia_pago = datosControl.DiaPago
+    QUIN = datosControl.Quincena
+    cal_anual = datosControl.CalculoAnual
+    MiFecha = Trim$(datosControl.FechaPago)
+    exento = datosControl.ExentoInicial
+    Text3.Text = Format$(exento, z1$)
+    Label7.Caption = Trim$(datosControl.titulo)
+    ReferOper.Mes = meselegido
+
+    If QUIN = 1 Then
+        ReferOper.dia = 15
+    ElseIf QUIN = 2 Then
+        ReferOper.dia = dd(meselegido)
+    Else
+        ReferOper.dia = 0
+    End If
+
+    Arch$ = nombreArchivo
+    Arch1 = Left$(nombreArchivo, Len(nombreArchivo) - 4) & ".cmp"
+    rutaComplemento = fso.BuildPath(rutaEmpresa, Arch1)
+
+    'Verificar archivos necesarios para Form8
+    If Not fso.FileExists(rutaComplemento) Then
+        Err.Raise vbObjectError + 705, , "No existe el archivo CMP."
+    End If
+    If Not fso.FileExists("personal.dno") Then
+        Err.Raise vbObjectError + 706, , "No existe personal.dno."
+    End If
+    If Not fso.FileExists("maestro.dno") Then
+        Err.Raise vbObjectError + 707, , "No existe maestro.dno."
+    End If
+    If Not fso.FileExists("bnxcla.dno") Then
+        Err.Raise vbObjectError + 708, , "No existe bnxcla.dno."
+    End If
+
+    Close 2, 6, 8, 12, 14
+
+    Open "personal.dno" For Random As #2 Len = Len(personal)
+    Open "maestro.dno" For Random As #8 Len = Len(maestro)
+    Open rutaNomina For Random Access Read As #6 Len = Len(nomina)
+    Open rutaComplemento For Random As #14 Len = Len(nom_com)
+    Open "bnxcla.dno" For Random As #12 Len = Len(Clbnx)
+
+    If LOF(6) Mod Len(nomina) <> 0 Then
+        Err.Raise vbObjectError + 709, , "Archivo NOM incompleto."
+    End If
+
+    registros = LOF(6) \ Len(nomina)
+    Dm = LOF(2) \ Len(personal)
+
+    If registros <= 0 Or registros > Dm Then
+        Err.Raise vbObjectError + 710, , "Los registros de nomina y personal no coinciden."
+    End If
+
+    'Validar estructura de archivos auxiliares
+    If LOF(8) Mod Len(maestro) <> 0 Then
+        Err.Raise vbObjectError + 711, , "Archivo maestro incompleto."
+    End If
+
+    If LOF(14) Mod Len(nom_com) <> 0 Then
+        Err.Raise vbObjectError + 712, , "Archivo CMP incompleto."
+    End If
+
+    If LOF(12) Mod Len(Clbnx) <> 0 Then
+        Err.Raise vbObjectError + 713, , "Archivo Banamex incompleto."
+    End If
+
+    'Obtener cantidad real de registros
+    totalMaestro = LOF(8) \ Len(maestro)
+    totalCmp = LOF(14) \ Len(nom_com)
+    totalBnx = LOF(12) \ Len(Clbnx)
+
+    ConNom1.Redraw = False
+    ConNom1.Clear
+    ConNom1.Cols = 25
+    ConNom1.Rows = registros + 3
+    ConNom1.Row = 0
+    ConNom1.Col = 0
+    define
+    limite = 0
+
+    'Recuperar importes sin recalcular
+    For registro = 1 To registros
+        Get #6, registro, nomina
+
+        hayDatos = 0
+        verifica hayDatos
+
+        If hayDatos > 0 Then
+            'Validar solamente registros con movimientos
+            If registro > totalMaestro Then
+                Err.Raise vbObjectError + 711, , "Archivo maestro incompleto. Registro: " & registro
             End If
-        End If
-    End If
-End Sub
 
+            If registro > totalCmp Then
+                Err.Raise vbObjectError + 712, , "Archivo CMP incompleto. Registro: " & registro
+            End If
+
+            If registro > totalBnx Then
+                Err.Raise vbObjectError + 713, , "Archivo Banamex incompleto. Registro: " & registro
+            End If
+
+            Get #2, registro, personal
+            Get #8, registro, maestro
+
+            regtro = registro
+
+            limite = limite + 1
+
+            ConNom1.Row = limite
+            ConNom1.Col = 0
+            ConNom1.Text = Format$(registro, "#####")
+            carganom
+        End If
+    Next registro
+
+    If limite = 0 Then
+        Err.Raise vbObjectError + 714, , "La nomina no contiene registros."
+    End If
+
+    ConNom1.Row = 0
+    ConNom1.RowSel = 0
+    ConNom1.Col = 0
+    ConNom1.ColSel = 0
+    ConNom1.Rows = limite + 3
+    sumavert
+    ConNom1.Row = 1
+    ConNom1.Col = 2
+    ConNom1.Redraw = True
+    mRutaNominaActiva = rutaNomina
+    mRestaurandoNomina = False
+    archiva_o = 0
+    FijarDatosCaptura
+    CargarEdicionArchivada = True
+    Exit Function
+
+SinPermiso:
+    mRestaurandoNomina = False
+    MsgBox "La nomina no permite modificaciones.", vbInformation, "Captura de Nomina"
+    Exit Function
+
+ErrorCarga:
+    descripcionError = Err.Description
+    On Error Resume Next
+    Close 2, 6, 8, 12, 14
+    mRutaNominaActiva = ""
+    mRestaurandoNomina = False
+    archiva_o = 0
+    ConNom1.Redraw = True
+    On Error GoTo 0
+    MsgBox "No fue posible recuperar la nomina para modificacion." & vbCrLf & descripcionError, vbExclamation, "Captura de Nomina"
+End Function
 

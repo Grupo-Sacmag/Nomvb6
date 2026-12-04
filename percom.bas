@@ -195,7 +195,7 @@ End Type
        Rep_Rfc As String * 25
        Rep_Curp As String * 25
        suc As String * 4
-       CTA As String * 12
+       cta As String * 12
        dias As Integer
        clte As String * 12
   End Type
@@ -204,7 +204,7 @@ End Type
      ubi As Integer
      renglon As Long
      texto As String
-     poliza As Integer
+     Poliza As Integer
      Impresion As Integer
  End Type
  Type refo
@@ -245,8 +245,28 @@ End Type
  Public obras As ob
  Public maestro As ob, creere As Currency
  Public empresa As empre, ingresos As Currency
+ 
  Public nomina As nom
  Public nominaAnterior As nom_dos
+ 
+ Public Type ControlFechaNomina
+    Version As Integer
+    Archivo As String * 255
+    Tipo As Integer
+    Creacion As Date
+    FechaLimite As Date
+    Anio As Integer
+    Mes As Integer
+    DiaPago As Integer
+    Quincena As Integer
+    FechaPago As String * 20
+    CalculoAnual As Integer
+    ExentoInicial As Currency
+    titulo As String * 150
+End Type
+
+Public RutaEdicionSolicitada As String
+ 
  Public deducciones As Currency
  Public personal As per, neto As Currency
  Public rgtro As Double, CREDITO_PROV As Currency
@@ -260,6 +280,44 @@ End Type
  Public dir_obras As String, baseanual As Currency, cal_anual As Integer, baseor As Currency
  Public obra(22) As Currency, porcentaje(22) As Currency, Base_anual1 As Currency, Psub_Extra As Currency
  Public estadoDelaConexion
+ 
+Public Function EsEmpresaLocal(ByVal nombreEmpresa As String) As Boolean
+
+    ' =========================================================
+    ' 1. EMPRESA GENERADA LOCALMENTE
+    '
+    ' Si existe el archivo bandera, esta empresa NO debe
+    ' consultar ni modificar la BD remota.
+    ' =========================================================
+
+    If Dir$("empresa_local.flag") <> "" Then
+        EsEmpresaLocal = True
+        Exit Function
+    End If
+
+
+    ' =========================================================
+    ' 2. REGLAS LEGACY QUE YA EXISTÍAN
+    ' =========================================================
+
+    If InStr(1, UCase$(Trim$(nombreEmpresa)), "JRI") > 0 Then
+        EsEmpresaLocal = True
+        Exit Function
+    End If
+
+    If UCase$(Trim$(nombreEmpresa)) = "SUPTER MONTEREY" Then
+        EsEmpresaLocal = True
+        Exit Function
+    End If
+
+
+    ' =========================================================
+    ' 3. RESTO DE EMPRESAS
+    ' =========================================================
+
+    EsEmpresaLocal = False
+
+End Function
  
 Sub veridir()
     On Error GoTo corrdire
@@ -766,7 +824,7 @@ Sub factor(antig, facto) 'vacaciones 2023
         Case 31 To 35
             vac = 1.0769
         Case 36 To 40
-            vac = 1.0923    
+            vac = 1.0923
         Case Else
             vac = 1.1077
       End Select
@@ -866,12 +924,8 @@ Else
   
   End Sub
   
-
-
-
-
 Public Function CalcularAntiguedad(ByVal fechaAlta As String) As Integer
-    On Error GoTo error_handler
+    On Error GoTo Error_Handler
     
     Dim dIngr As Integer, mIngr As Integer, yIngr As Integer
     Dim dCalc As Integer, mCalc As Integer, yCalc As Integer
@@ -902,7 +956,7 @@ Public Function CalcularAntiguedad(ByVal fechaAlta As String) As Integer
             dCalc = 30
         End If
     End If
-    On Error GoTo error_handler
+    On Error GoTo Error_Handler
     
     ' Si no esta cargada la pantalla o no hay seleccion valida, tomar fecha de la PC
     If mCalc <= 0 Or dCalc <= 0 Then
@@ -936,11 +990,11 @@ Public Function CalcularAntiguedad(ByVal fechaAlta As String) As Integer
     Open "c:\Users\david.albino\Desktop\debug_antiguedad.txt" For Append As fNum
     Print #fNum, "FechaAlta=" & fechaAlta & " dCalc=" & dCalc & " mCalc=" & mCalc & " yCalc=" & yCalc & " antig=" & antig
     Close fNum
-    On Error GoTo error_handler
+    On Error GoTo Error_Handler
     
     Exit Function
 
-error_handler:
+Error_Handler:
     ' En caso de cualquier error imprevisto, regresar calculo basico por ano
     Dim yea As Integer
     yea = Val(Mid$(fechaAlta, 7, 4))
@@ -951,4 +1005,177 @@ error_handler:
     Else
         CalcularAntiguedad = 1
     End If
+End Function
+
+Private Function RutaControlNomina(ByVal rutaNomina As String) As String
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    RutaControlNomina = fso.BuildPath(fso.GetParentFolderName(rutaNomina), "FeCoNom.dno")
+End Function
+
+Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As String, ByRef datos As ControlFechaNomina) As Integer
+    Dim i As Long
+    Dim total As Long
+    Dim encontrado As Long
+
+    BuscarControlNomina = -1
+
+    If LOF(canal) Mod Len(datos) <> 0 Then Exit Function
+
+    total = LOF(canal) \ Len(datos)
+
+    For i = 1 To total
+        Get #canal, i, datos
+        If datos.Version <> 1 Then Exit Function
+        If StrComp(Trim$(datos.Archivo), nombre, vbTextCompare) = 0 Then
+            If datos.Tipo <> 0 And datos.Tipo <> 1 Then Exit Function
+            If datos.Creacion <= 0 Then Exit Function
+            If datos.FechaLimite <= datos.Creacion Then Exit Function
+
+            'Conservar la ultima generacion registrada
+            encontrado = i
+        End If
+    Next i
+
+    If encontrado = 0 Then
+        BuscarControlNomina = 0
+    Else
+        Get #canal, encontrado, datos
+        BuscarControlNomina = 1
+    End If
+End Function
+
+Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef datos As ControlFechaNomina) As Integer
+
+    Dim fso As Object
+    Dim rutaControl As String
+    Dim canal As Integer
+    Dim abierto As Boolean
+
+    On Error GoTo ErrorControl
+
+    LeerControlNomina = -1
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    rutaControl = RutaControlNomina(rutaNomina)
+
+    If Not fso.FileExists(rutaControl) Then
+        LeerControlNomina = 0
+        Exit Function
+    End If
+
+    canal = FreeFile
+    Open rutaControl For Random Access Read As #canal Len = Len(datos)
+    abierto = True
+    LeerControlNomina = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), datos)
+
+    Close #canal
+
+    Exit Function
+
+ErrorControl:
+    On Error Resume Next
+    If abierto Then Close #canal
+    LeerControlNomina = -1
+End Function
+
+Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef datos As ControlFechaNomina, ByRef detalleError As String) As Boolean
+
+    Dim fso As Object
+    Dim rutaControl As String
+    Dim canal As Integer
+    Dim abierto As Boolean
+    Dim existente As ControlFechaNomina
+    Dim resultado As Integer
+
+    On Error GoTo ErrorControl
+
+    RegistrarNuevaNomina = False
+    detalleError = ""
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    'Proteger nominas existentes
+    If fso.FileExists(rutaNomina) Then
+
+        detalleError = "El archivo de nomina ya existe."
+        Exit Function
+    End If
+
+    rutaControl = RutaControlNomina(rutaNomina)
+    canal = FreeFile
+
+    Open rutaControl For Random Access Read Write Lock Read Write As #canal Len = Len(datos)
+    
+    abierto = True
+    resultado = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), existente)
+
+    'Rechazar solamente controles invalidos
+    If resultado = -1 Then
+        detalleError = "El archivo FeCoNom.dno contiene registros invalidos."
+        GoTo Salida
+    End If
+
+    If fso.FileExists(rutaNomina) Then
+        detalleError = "El archivo de nomina ya existe."
+        GoTo Salida
+    End If
+
+    'Registrar una nueva generacion
+    datos.Version = 1
+    datos.Archivo = UCase$(fso.GetFileName(rutaNomina))
+    datos.Creacion = Now
+
+    If datos.Tipo = 0 Then
+        datos.FechaLimite = DateAdd("d", 10, datos.Creacion)
+    ElseIf datos.Tipo = 1 Then
+        datos.FechaLimite = DateAdd("yyyy", 1, datos.Creacion)
+    Else
+        detalleError = "El tipo de nomina no es valido."
+        GoTo Salida
+    End If
+
+    'Agregar registro sin eliminar los anteriores
+    Put #canal, (LOF(canal) \ Len(datos)) + 1, datos
+
+    Close #canal
+    abierto = False
+    
+    RegistrarNuevaNomina = True
+    Exit Function
+
+Salida:
+    If abierto Then Close #canal
+    Exit Function
+
+ErrorControl:
+    detalleError = "Error " & Err.Number & ": " & Err.Description
+    On Error Resume Next
+    If abierto Then Close #canal
+    RegistrarNuevaNomina = False
+End Function
+
+Public Function NominaPuedeModificarse(ByVal rutaNomina As String) As Boolean
+
+    Dim datos As ControlFechaNomina
+    Dim fechaActual As Date
+    Dim fso As Object
+
+    On Error GoTo Salida
+
+    NominaPuedeModificarse = False
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    If Not fso.FileExists(rutaNomina) Then Exit Function
+
+    If LeerControlNomina(rutaNomina, datos) <> 1 Then Exit Function
+
+    fechaActual = Now
+
+    If fechaActual < datos.Creacion Then Exit Function
+    If fechaActual > datos.FechaLimite Then Exit Function
+
+    NominaPuedeModificarse = True
+Salida:
+
 End Function

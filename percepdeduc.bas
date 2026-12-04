@@ -32,11 +32,16 @@ Public t_oded As Currency 'total otras deducciones
 Public ptu_1 As Currency, ptu_2 As Currency, ptu_3 As Currency
 Public I7 As Long
 
-
+Public Function NombreEspecialCFDI() As String
+    NombreEspecialCFDI = ""
+    If N_ormal = 1 Then
+        NombreEspecialCFDI = UCase$(Trim$(Form8.Text1.Text))
+    End If
+End Function
 
 Sub reng()
 Dim c_per As Integer 'contador percepciones
-Dim c_ded As Integer 'contador de dedducciones
+Dim c_ded As Integer 'contador de deducciones
 
 t_per = 0
 t_ded = 0
@@ -147,62 +152,97 @@ Else
     pee10 = 0
 End If
 
+If NombreEspecialCFDI() = "AGUINALDO" Or NombreEspecialCFDI() = "PTU" Then
+    
+    'Respetar importes capturados
+    If IsNumeric(Form8.ConNom1.TextMatrix(I7, 6)) Then
+        ptu_1 = CCur(Form8.ConNom1.TextMatrix(I7, 6))
+    End If
 
-If pva8 > 0 Then
-    If pee10 > 0 Then
-        t_per = t_per + pva8 + pee10
+    'El exento pertenece a la nomina en captura
+    If NombreEspecialCFDI() = "PTU" Then
+        ptu_2 = pee10
     Else
-        If pva8 > (empresa.sm * 15) Then
-            pee10 = (empresa.sm * 15)
-            pva8 = pva8 - pee10
+        ptu_2 = 0
+    End If
+
+    ptu_3 = ptu_1 + ptu_2
+
+    'Acumular percepciones sin duplicar el exento
+    t_per = t_per + pva8 + ptu_1 + pee10
+Else
+    'Conservar tratamiento original
+    If pva8 > 0 Then
+        If pee10 > 0 Then
             t_per = t_per + pva8 + pee10
         Else
-            pee10 = (pva8 - 0.01)
-            pva8 = 0.01
-            t_per = t_per + pva8 + pee10
+            If pva8 > (empresa.sm * 15) Then
+                pee10 = (empresa.sm * 15)
+                pva8 = pva8 - pee10
+                t_per = t_per + pva8 + pee10
+            Else
+                pee10 = (pva8 - 0.01)
+                pva8 = 0.01
+                t_per = t_per + pva8 + pee10
+            End If
+        End If
+    Else
+        t_per = t_per + pee10
+    End If
+
+    'Tratamiento original de PTU
+    If N_ormal = 1 Then
+        If IsNumeric(Form8.ConNom1.TextMatrix(I7, 6)) Then
+            ptu_1 = Form8.ConNom1.TextMatrix(I7, 6)
+            If IsNumeric(Form8.ConNom1.TextMatrix(I7, 10)) Then
+                ptu_2 = Form8.ConNom1.TextMatrix(I7, 10)
+            Else
+                ptu_2 = empresa.sm * 15
+
+                If ptu_2 >= ptu_1 Then
+                    ptu_2 = ptu_1
+                    ptu_1 = 0
+                Else
+                    ptu_1 = ptu_1 - ptu_2
+                End If
+            End If
+            ptu_3 = ptu_1 + ptu_2
+            t_per = ptu_3
+            pee10 = ptu_2
         End If
     End If
-    Else
-    t_per = t_per + pee10
 End If
-Rem ******************* PARCHE DE PTU DEL 6/6/17 **********************************
-If N_ormal = 1 Then
-  If IsNumeric(Form8.ConNom1.TextMatrix(I7, 6)) Then
-    ptu_1 = Form8.ConNom1.TextMatrix(I7, 6)
-     If IsNumeric(Form8.ConNom1.TextMatrix(I7, 10)) Then
-        ptu_2 = Form8.ConNom1.TextMatrix(I7, 10)
-        Else
-        ptu_2 = empresa.sm * 15
-        If ptu_2 >= ptu_1 Then
-            ptu_2 = ptu_1
-            ptu_1 = 0
-           Else
-            ptu_1 = ptu_1 - ptu_2
-        End If
-     End If
-     ptu_3 = ptu_1 + ptu_2
-     t_per = ptu_3
-     pee10 = ptu_2
-  End If
-End If
-Rem ******************************************************************************
 
 t_grav = t_per - pee10
 t_ext = pee10
 
 'deducciones-----------------------------------------------------
-If IsNumeric(Form8.ConNom1.TextMatrix(I7, 12)) Then
-    isr12 = Form8.ConNom1.TextMatrix(I7, 12)
-    c_ded = c_ded + 1: t_ded = t_ded + isr12
-Else
-    If sub13 > 0 Then
-        sub13 = sub13 - 0.01: t_per = t_per + sub13
-        isr12 = 0.01: t_ded = t_ded + isr12
+If N_ormal = 0 Then
+
+    'Nomina normal
+    If IsNumeric(Form8.ConNom1.TextMatrix(I7, 12)) Then
+        isr12 = CCur(Form8.ConNom1.TextMatrix(I7, 12))
+        c_ded = c_ded + 1
+    Else
+        isr12 = 0
     End If
+    t_ded = t_ded + isr12
+    'Integrar subsidio al subtotal
+    t_per = t_per + sub13
+Else
+    'Conservar tratamiento de nominas especiales
+    If IsNumeric(Form8.ConNom1.TextMatrix(I7, 12)) Then
+        isr12 = Form8.ConNom1.TextMatrix(I7, 12)
+        c_ded = c_ded + 1: t_ded = t_ded + isr12
+    Else
+        If sub13 > 0 Then
+            sub13 = sub13 - 0.01: t_per = t_per + sub13
+            isr12 = 0.01: t_ded = t_ded + isr12
+        End If
+    End If
+    Rem MODIFICADO CON EL PARCHE DEL 6/6/17
+    If isr12 = 0 Then isr12 = 0.01: t_ded = t_ded + isr12
 End If
-Rem MODIFICADO CON EL PARCHE DEL 6/6/17 ******************
-If isr12 = 0 Then isr12 = 0.01: t_ded = t_ded + isr12
-Rem ******************************************************
 If IsNumeric(Form8.ConNom1.TextMatrix(I7, 14)) Then
     ims14 = Form8.ConNom1.TextMatrix(I7, 14)
     c_ded = c_ded + 1: t_ded = t_ded + ims14
@@ -244,3 +284,5 @@ t_extded = t_ded - isr12
 
 
 End Sub
+
+' comentario
