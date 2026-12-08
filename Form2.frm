@@ -407,35 +407,46 @@ Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
 Option Explicit
 
-Dim largoPersonal As Integer
-Dim largoOtros As Integer
-Dim largoMaestro As Integer
+Dim largoPersonal As Long
+Dim largoOtros As Long
+Dim largoMaestro As Long
+
+Private mRegistroPersonal As Long
+Private mAltaPersonal As Boolean
+Private mCargandoFicha As Boolean
+Private mRutaPersonal As String
 
 Dim camposValidosGlobal As Boolean
 Dim empleadoDuplicado As Boolean
 Dim algunCampoVacioGlobal As Boolean
 
 Public Sub Form_Load()
-    Close 2, 3, 8, 15
-    
-    Open "personal.dno" For Random As 2 Len = Len(personal): largoPersonal = LOF(2) / Len(personal)
-    Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros): largoOtros = LOF(3) / Len(personal)
-    Open "maestro.dno" For Random As 8 Len = Len(maestro): largoMaestro = LOF(8) / Len(maestro)
-    
-    If largoPersonal <= 0 Then
-        MsgBox ("Achis, no hay personal. Intenta con otra carpeta!")
-        Get 2, 1, personal
-    Else
-        Get 2, largoPersonal, personal
-    
-        Text16.Text = (largoPersonal + 1)
-        LabelAnterior.Caption = ("ID anterior:  " & largoPersonal)
-        
-    End If
+
+    mRutaPersonal = CurDir$
+
+    'Ocultar boton Archivar
+    Command1.Visible = False
+    Command1.Enabled = False
+
+    'Evitar eliminacion fisica de registros
+    Command2.Visible = False
+    Command2.Enabled = False
+
+    'Campos calculados
+    Text12.Locked = True
+    Text15.Locked = True
+
+    cedulaFiscal.Visible = Not EsEmpresaLocal(emp)
+
+    limpiarCampos
+
 End Sub
 
 Private Sub Text1_Change()
+    If mCargandoFicha Then Exit Sub
+
     calcularSalarioDiario
+    calcularImpuestoMensual
 End Sub
 
 Private Sub Text1_KeyPress(KeyAscii As Integer)
@@ -445,82 +456,53 @@ Private Sub Text1_KeyPress(KeyAscii As Integer)
 End Sub
 
 Private Sub Text16_KeyPress(KeyAscii As Integer)
-    If KeyAscii = 13 And Text16.Text <> "" Then
-        cargarEmpleado Val(Text16.Text)
+    Dim id As Long
+
+    If KeyAscii <> 13 Then Exit Sub
+
+    KeyAscii = 0
+
+    If Not IdRegistroValido(Text16.Text, id) Then
+        Text16.Text = CStr(mRegistroPersonal)
+        Exit Sub
+    End If
+
+    If id = CantidadRegistrosLocal("personal.dno", Len(personal)) + 1 Then
+
+        limpiarCampos
+    Else
+        Call cargarEmpleado(id)
     End If
 End Sub
 
 Private Sub Text2_KeyPress(KeyAscii As Integer)
-If KeyAscii = 13 And Text2.Text <> "" Then
-    Dim respuesta As Integer
-    Dim respuestaDos As Integer
-    Dim idNomina As String
-    
-    Close 4
-    Open "Bnxcla.dno" For Random As 4 Len = Len(Clbnx)
-       
-    idNomina = Text16.Text
-    
-    Get 4, idNomina, Clbnx
-    
-    respuesta = MsgBox("Se eliminar? el n?mero de tarjeta: " + Clbnx.Q1 + " , ?Deseas continuar?", vbOKCancel)
-    
-    If respuesta = vbOK Then
-        ' C?digo para eliminar los datos bancarios
-        respuestaDos = MsgBox("Esta acci?n es irreversible asegurate de tener un copia del n?mero de tarjeta.", vbOKCancel)
-        
-        If respuestaDos = vbOK Then
-
-            Clbnx.Q1 = 0
-            
-            Put 4, idNomina, Clbnx
-            
-            MsgBox ("Se elimino el n?mero de tarjeta.")
-            
-        ElseIf respuestaDos = vbCancel Then
-            MsgBox "Operaci?n cancelada"
-        End If
-
-    ElseIf respuesta = vbCancel Then
-
-        MsgBox "Operaci?n cancelada."
+    If KeyAscii = 13 Then
+        KeyAscii = 0
+        Text3.SetFocus
     End If
-
-End If
-
 End Sub
 
 Private Sub Text3_Change()
-    ' Obtener el texto de Text1
-    Dim texto As String
-    texto = Text3.Text
-    
-    ' Verificar que el texto tiene m?s de 3 caracteres
-    If Len(texto) > 3 Then
-        ' Copiar el texto en Text2 menos los ?ltimos 3 caracteres
-        Text4.Text = Left(texto, Len(texto) - 3)
-    Else
-        ' Si el texto tiene 3 o menos caracteres, Text2 ser? vac?o
-        Text4.Text = ""
-    End If
-    
+    'RFC y CURP son campos independientes
 End Sub
 
 Private Sub Text9_Change()
+    If mCargandoFicha Then Exit Sub
         calcularSalarioDiario
         calcularImpuestoMensual
 End Sub
 
 Private Sub Text10_Change()
+    If mCargandoFicha Then Exit Sub
         calcularSalarioDiario
         calcularImpuestoMensual
 End Sub
 
 Private Sub Text11_Change()
+    If mCargandoFicha Then Exit Sub
         calcularSalarioDiario
         calcularImpuestoMensual
 End Sub
-
 
 Sub calcularSalarioDiario()
 Dim antiguedad As Integer
@@ -548,13 +530,15 @@ Dim totalIngr As Currency
 End Sub
 
 Private Sub cedulaFiscal_Click()
-    FormCedulaFiscal.Show 1
+    If EsEmpresaLocal(emp) Then Exit Sub
+    If mAltaPersonal Then Exit Sub
+    If Text16.Text <> CStr(mRegistroPersonal) Then Exit Sub
+    FormCedulaFiscal.Show vbModal
 End Sub
 
 Private Sub Command2_Click()
-    eliminarRegistro
+    Exit Sub
 End Sub
-
 
 Private Sub eliminarRegistro()
     Dim respuesta As VbMsgBoxResult
@@ -653,24 +637,47 @@ Private Sub eliminarRegistro()
     MsgBox "Registro eliminado con ?xito.", vbInformation
     limpiarCampos
 End Sub
+
 Private Sub limpiarCampos()
-    Text1.Text = Empty
-    Text2.Text = Empty
-    Text3.Text = Empty
-    Text4.Text = Empty
-    Text5.Text = Empty
-    Text6.Text = Empty
-    Text7.Text = Empty
-    Text8.Text = Empty
-    Text9.Text = Empty
-    Text10.Text = 0
-    Text11.Text = 0
-    Text12.Text = Empty
-    Text13.Text = Empty
-    Text14.Text = Empty
-    Text15.Text = Empty
+    Dim i As Integer
+
+    On Error GoTo ErrorCampos
+
+    mCargandoFicha = True
+
+    largoPersonal = CantidadRegistrosLocal("personal.dno", Len(personal))
+    largoOtros = CantidadRegistrosLocal("PerOtre.dno", Len(Otros_Rgtros))
+    largoMaestro = CantidadRegistrosLocal("maestro.dno", Len(maestro))
     
-    Me.Form_Load
+    mAltaPersonal = True
+    mRegistroPersonal = largoPersonal + 1
+
+    For i = 1 To 15
+        Me.Controls("Text" & CStr(i)).Text = ""
+    Next i
+
+    Text10.Text = "0"
+    Text11.Text = "0"
+    Text16.Text = CStr(mRegistroPersonal)
+
+    LabelAnterior.Caption = "ID anterior: " & largoPersonal
+
+    Command3.Caption = "Guardar"
+    Command3.Enabled = True
+
+    Me.Caption = "Alta de personal"
+    cedulaFiscal.Enabled = False
+    mCargandoFicha = False
+
+    Exit Sub
+
+ErrorCampos:
+    mCargandoFicha = False
+    mRegistroPersonal = 0
+    Command3.Enabled = False
+
+    MsgBox "No fue posible preparar el alta." & vbCrLf & Err.Description, vbExclamation, "Personal"
+    
 End Sub
 
 Private Sub calcularImpuestoMensual()
@@ -710,69 +717,124 @@ Error:
 
 End Sub
 
-Public Sub cargarEmpleado(id As Integer)
-    Get 2, id, personal
-    Get 3, id, Otros_Rgtros
-    Get 8, id, maestro
-    
-    Text16.Text = id
-    
-    ' FECHA ALTA
-    Text1.Text = Trim(personal.fal)
-    ' FECHA BAJA
-    Text2.Text = Trim(personal.fab)
-    ' RFC
-    Text3.Text = Trim(personal.RFC)
-    ' CURP
-    Text4.Text = Trim(Otros_Rgtros.curp)
-    ' NOMBRE
-    Text5.Text = Trim(personal.nom)
-    ' APELLIDO P
-    Text6.Text = Trim(personal.ape1)
-    ' APELLIDO M
-    Text7.Text = Trim(personal.ape2)
-    ' NUMERO SS
-    Text8.Text = Replace(Trim(personal.imss), "-", "")
-    ' INGRESO DIARIO NORMAL
-    Text9.Text = personal.ingr
-    ' O.F DIARIOS
-    Text10.Text = personal.viat
-    ' OTROS INGRESOS
-    Text11.Text = personal.otras
-    ' SALARIO DIARIO INTEGRADO
-    Text12.Text = personal.integrado
-    ' NUMERO OBRA
-    Text13.Text = maestro.O_1
-    ' PORCENTAJE
-    Text14.Text = maestro.por_1
-    
-End Sub
+Public Function cargarEmpleado(ByVal id As Long) As Boolean
+
+    Dim fp As Integer
+    Dim fo As Integer
+    Dim fm As Integer
+
+    Dim p As per
+    Dim o As OtrasCh
+    Dim m As ob
+
+    Dim descripcionError As String
+
+    On Error GoTo ErrorEmpleado
+
+    cargarEmpleado = False
+
+    If id < 1 Then Exit Function
+
+    If StrComp(CurDir$, mRutaPersonal, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 803, , "El directorio de empresa ha cambiado."
+    End If
+
+    fp = AbrirLecturaLocal("personal.dno", Len(p))
+
+    If fp = 0 Then
+        Err.Raise vbObjectError + 804, , "No existe el archivo de personal."
+    End If
+
+    largoPersonal = LOF(fp) \ Len(p)
+
+    If id > largoPersonal Then
+        Err.Raise vbObjectError + 805, , "El registro solicitado no existe."
+    End If
+
+    Get #fp, id, p
+
+    fo = AbrirLecturaLocal("PerOtre.dno", Len(o))
+    fm = AbrirLecturaLocal("maestro.dno", Len(m))
+
+    If fo > 0 Then
+        If id <= LOF(fo) \ Len(o) Then
+            Get #fo, id, o
+        End If
+    End If
+
+    If fm > 0 Then
+        If id <= LOF(fm) \ Len(m) Then
+            Get #fm, id, m
+        End If
+    End If
+
+    mCargandoFicha = True
+
+    Text16.Text = CStr(id)
+
+    Text1.Text = Trim$(p.fal)
+    Text2.Text = Trim$(p.fab)
+
+    Text3.Text = Trim$(p.RFC)
+    Text4.Text = Trim$(o.curp)
+
+    Text5.Text = Trim$(p.nom)
+    Text6.Text = Trim$(p.ape1)
+    Text7.Text = Trim$(p.ape2)
+
+    Text8.Text = Replace(Trim$(p.imss), "-", "")
+
+    Text9.Text = CStr(p.ingr)
+    Text10.Text = CStr(p.viat)
+    Text11.Text = CStr(p.otras)
+    Text12.Text = CStr(p.integrado)
+
+    Text13.Text = CStr(m.O_1)
+    Text14.Text = CStr(m.por_1)
+
+    Text15.Text = ""
+
+    mRegistroPersonal = id
+    mAltaPersonal = False
+
+    Command3.Caption = "Actualizar"
+    Command3.Enabled = True
+
+    Me.Caption = "Edicion de personal"
+    cedulaFiscal.Enabled = Not EsEmpresaLocal(emp)
+    mCargandoFicha = False
+    calcularImpuestoMensual
+    cargarEmpleado = True
+
+    GoTo Salida
+
+ErrorEmpleado:
+    descripcionError = Err.Description
+
+Salida:
+
+    On Error Resume Next
+
+    If fp > 0 Then Close #fp
+    If fo > 0 Then Close #fo
+    If fm > 0 Then Close #fm
+
+    mCargandoFicha = False
+
+    If Not cargarEmpleado Then
+        Text16.Text = CStr(mRegistroPersonal)
+    End If
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        MsgBox "No fue posible recuperar el empleado." & vbCrLf & descripcionError, vbExclamation, "Personal"
+    End If
+End Function
 
 Private Sub Command1_Click()
-    Dim sinCamposVacios As Boolean
-    Dim camposValidos As Boolean
-    Dim noDuplicado As Boolean
-    
-    ' Verificar campos vac?os y establecer la bandera correspondiente
-    verificarCamposVacios
-    sinCamposVacios = Not algunCampoVacioGlobal
-    
-    ' Validar campos y establecer la bandera correspondiente
-    ValidarCampos
-    camposValidos = camposValidosGlobal
-    
-    ' Verificar empleado duplicado y establecer la bandera correspondiente
-    verificarEmpleadoDuplicado
-    noDuplicado = Not empleadoDuplicado
-    
-    ' Comprobar todas las banderas antes de guardar
-    If camposValidos And noDuplicado And sinCamposVacios Then
-        guardarRegistro
-    Else
-        MsgBox "Hay errores en los campos o el empleado ya existe. No se puede guardar."
-    End If
+    Exit Sub
 End Sub
-
 
 Private Sub verificarCamposVacios()
     Dim i As Integer
@@ -860,57 +922,230 @@ End Sub
 
 Private Sub actualizarRegistro()
     Dim respuesta As VbMsgBoxResult
-    respuesta = MsgBox("?Desea actualizar los registros?", vbYesNo + vbQuestion, "Confirmar actualizaci?n")
-
-    If respuesta = vbNo Then
-        MsgBox "Operaci?n cancelada.", vbInformation
-        Exit Sub
+    
+    If mRegistroPersonal <= 0 Then Exit Sub
+    If Not mAltaPersonal Then
+        respuesta = MsgBox("Desea actualizar los registros?", vbYesNo + vbQuestion, "Confirmar actualizacion")
+        If respuesta <> vbYes Then Exit Sub
     End If
-
     guardarRegistro
-
 End Sub
+
+Private Function ImportePersonal(ByVal valor As String, ByVal campo As String) As Currency
+
+    ImportePersonal = 0
+
+    If Trim$(valor) = "" Then Exit Function
+    If Not IsNumeric(valor) Then
+        Err.Raise vbObjectError + 806, , "El campo " & campo & " debe ser numerico."
+    End If
+    ImportePersonal = CCur(valor)
+End Function
 
 Private Sub guardarRegistro()
 
-Close 4
-On Error GoTo manejador
-    Dim registro As Integer
-    registro = Val(Text16.Text)
-       
-    personal.fal = Text1.Text
-    personal.fab = Text2.Text
-    personal.RFC = Text3.Text
-    Otros_Rgtros.curp = Text4.Text
-    personal.nom = Text5.Text
-    personal.ape1 = Text6.Text
-    personal.ape2 = Text7.Text
-    personal.imss = Replace(Text8.Text, "-", "")
-    If IsNumeric(Text9.Text) Then personal.ingr = Text9.Text Else personal.ingr = 0
-    If IsNumeric(Text10.Text) Then personal.viat = Text10.Text Else personal.viat = 0
-    If IsNumeric(Text11.Text) Then personal.otras = Text11.Text Else personal.otras = 0
-    If IsNumeric(Text12.Text) Then personal.integrado = Text12.Text Else personal.integrado = 0
-    If IsNumeric(Text13.Text) Then maestro.O_1 = Text13.Text Else maestro.O_1 = 0
-    If IsNumeric(Text14.Text) Then maestro.por_1 = Text14.Text Else maestro.por_1 = 0
-     
-    Put 2, registro, personal
-    Put 3, registro, Otros_Rgtros
-    Put 8, registro, maestro
-     
-    MsgBox "Se guardó con éxito."
-    
-    limpiarCampos
-    Exit Sub
-    
-manejador:
-    If Err.Number = 13 Then
-        MsgBox "Error 13: Error de tipo." & vbCrLf & _
-               "Por favor, asegúrese de que los campos numéricos (Sueldo Diario, Viáticos, Otras Percepciones, Número de Obra, Porcentaje) no estén vacíos y contengan únicamente números.", vbCritical, "Error de Validación de Datos"
+    Dim fp As Integer
+    Dim fo As Integer
+    Dim fm As Integer
+
+    Dim id As Long
+    Dim registro As Long
+
+    Dim totalPersonal As Long
+    Dim totalOtros As Long
+    Dim totalMaestro As Long
+
+    Dim p As per
+    Dim o As OtrasCh
+    Dim m As ob
+
+    Dim pRevision As per
+    Dim oRevision As OtrasCh
+    Dim otrosVacios As OtrasCh
+
+    Dim nuevoRFC As String
+    Dim nuevoCURP As String
+
+    Dim validarRFC As Boolean
+    Dim validarCURP As Boolean
+
+    Dim sueldo As Currency
+    Dim ofDiarios As Currency
+    Dim otrosDiarios As Currency
+    Dim integrado As Currency
+    Dim obraNueva As Currency
+    Dim porcentajeNuevo As Currency
+
+    Dim guardado As Boolean
+    Dim descripcionError As String
+
+    On Error GoTo ErrorGuardar
+
+    If StrComp(CurDir$, mRutaPersonal, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 807, , "El directorio de empresa ha cambiado."
+    End If
+
+    If Not IdRegistroValido(Text16.Text, id) Then
+        Err.Raise vbObjectError + 808, , "El ID del empleado no es valido."
+    End If
+
+    If id <> mRegistroPersonal Then
+        Err.Raise vbObjectError + 809, , "Presione Enter sobre el ID para recuperar al empleado."
+    End If
+
+    If Trim$(Text5.Text) = "" And Trim$(Text6.Text) = "" And Trim$(Text7.Text) = "" Then
+        Err.Raise vbObjectError + 810, , "Capture el nombre del empleado."
+    End If
+
+    If Trim$(Text1.Text) <> "" Then
+        If Not IsDate(Text1.Text) Then
+            Err.Raise vbObjectError + 811, , "La fecha de alta no es valida."
+        End If
+    End If
+
+    If Trim$(Text2.Text) <> "" Then
+        If Not IsDate(Text2.Text) Then
+            Err.Raise vbObjectError + 812, , "La fecha de baja no es valida."
+        End If
+    End If
+
+    sueldo = ImportePersonal(Text9.Text, "Salario diario")
+    ofDiarios = ImportePersonal(Text10.Text, "O.F. diarios")
+    otrosDiarios = ImportePersonal(Text11.Text, "Otros ingresos")
+    integrado = ImportePersonal(Text12.Text, "Salario integrado")
+
+    obraNueva = ImportePersonal(Text13.Text, "Numero de obra")
+    porcentajeNuevo = ImportePersonal(Text14.Text, "Porcentaje")
+
+    If obraNueva < 0 Or obraNueva > 32767 Or obraNueva <> Fix(obraNueva) Then
+        Err.Raise vbObjectError + 813, , "El numero de obra no es valido."
+    End If
+
+    If porcentajeNuevo < 0 Or porcentajeNuevo > 100 Or porcentajeNuevo <> Fix(porcentajeNuevo) Then
+        Err.Raise vbObjectError + 814, , "El porcentaje no es valido."
+    End If
+
+    totalPersonal = CantidadRegistrosLocal("personal.dno", Len(p))
+    totalOtros = CantidadRegistrosLocal("PerOtre.dno", Len(o))
+    totalMaestro = CantidadRegistrosLocal("maestro.dno", Len(m))
+
+    fp = FreeFile
+    Open "personal.dno" For Random Access Read Write Lock Read Write As #fp Len = Len(p)
+
+    fo = FreeFile
+    Open "PerOtre.dno" For Random Access Read Write Lock Read Write As #fo Len = Len(o)
+
+    fm = FreeFile
+    Open "maestro.dno" For Random Access Read Write Lock Read Write As #fm Len = Len(m)
+
+    totalPersonal = LOF(fp) \ Len(p)
+    totalOtros = LOF(fo) \ Len(o)
+    totalMaestro = LOF(fm) \ Len(m)
+
+    If mAltaPersonal Then
+
+        'El alta siempre utiliza el siguiente registro
+        If id <> totalPersonal + 1 Then
+            Err.Raise vbObjectError + 815, , "El siguiente ID disponible ha cambiado."
+        End If
+
+        'No reutilizar posiciones auxiliares ocupadas
+        If id <= totalOtros Or id <= totalMaestro Then
+            Err.Raise vbObjectError + 816, , "El nuevo ID ya tiene registros auxiliares. Revise los archivos de personal."
+        End If
     Else
-        MsgBox "Error " & Err.Number & ": " & Err.Description, vbCritical, "Error al Guardar"
+        If id > totalPersonal Then
+            Err.Raise vbObjectError + 817, , "El empleado seleccionado ya no existe."
+        End If
+
+        'Recuperar el registro exacto antes de modificar
+        Get #fp, id, p
+
+        If id <= totalOtros Then
+            Get #fo, id, o
+        End If
+        If id <= totalMaestro Then
+            Get #fm, id, m
+        End If
+    End If
+
+    nuevoRFC = UCase$(ValorSIA(Text3.Text))
+    nuevoCURP = UCase$(ValorSIA(Text4.Text))
+    validarRFC = (nuevoRFC <> "") And (mAltaPersonal Or nuevoRFC <> UCase$(Trim$(p.RFC)))
+    validarCURP = (nuevoCURP <> "") And (mAltaPersonal Or nuevoCURP <> UCase$(Trim$(o.curp)))
+
+    'Buscar duplicados sin incluir al empleado actual
+    For registro = 1 To totalPersonal
+        If registro <> id Then
+            If validarRFC Then
+                Get #fp, registro, pRevision
+                If nuevoRFC = UCase$(Trim$(pRevision.RFC)) Then
+                    Err.Raise vbObjectError + 818, , "El RFC pertenece a otro empleado."
+                End If
+            End If
+
+            If validarCURP Then
+                If registro <= totalOtros Then
+                    LSet oRevision = otrosVacios
+                    Get #fo, registro, oRevision
+                    If nuevoCURP = UCase$(Trim$(oRevision.curp)) Then
+                        Err.Raise vbObjectError + 819, , "La CURP pertenece a otro empleado."
+                    End If
+                End If
+            End If
+        End If
+    Next registro
+
+    'Actualizar solamente los campos del formulario
+    p.fal = Trim$(Text1.Text)
+    p.fab = Trim$(Text2.Text)
+
+    p.RFC = nuevoRFC
+    o.curp = nuevoCURP
+
+    p.nom = UCase$(Trim$(Text5.Text))
+    p.ape1 = UCase$(Trim$(Text6.Text))
+    p.ape2 = UCase$(Trim$(Text7.Text))
+
+    p.imss = Replace(Trim$(Text8.Text), "-", "")
+
+    p.ingr = sueldo
+    p.viat = ofDiarios
+    p.otras = otrosDiarios
+    p.integrado = integrado
+
+    m.O_1 = CInt(obraNueva)
+    m.por_1 = CInt(porcentajeNuevo)
+
+    'Conservar la misma posicion en los tres archivos
+    Put #fo, id, o
+    Put #fm, id, m
+    Put #fp, id, p
+
+    guardado = True
+
+    GoTo Salida
+
+ErrorGuardar:
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+
+    If fp > 0 Then Close #fp
+    If fo > 0 Then Close #fo
+    If fm > 0 Then Close #fm
+
+    On Error GoTo 0
+
+    If guardado Then
+        MsgBox "Se guardo con exito.", vbInformation, "Personal"
+        limpiarCampos
+
+    ElseIf descripcionError <> "" Then
+        MsgBox "No fue posible guardar el empleado." & vbCrLf & descripcionError, vbExclamation, "Personal"
     End If
 End Sub
-
 Private Function IsValidDate(ByVal fecha As String) As Boolean
     Dim testDate As Date
     IsValidDate = False

@@ -47,6 +47,7 @@ Form=nominaConfig.frm
 Form=EstadisticasPersonal.frm
 Form=Form19.frm
 Form=FormViewer.frm
+Module=Module5; modImportarPersonalSQL.bas
 IconForm="Form1"
 Startup="Form1"
 HelpFile=""

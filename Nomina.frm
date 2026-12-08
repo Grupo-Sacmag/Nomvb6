@@ -305,7 +305,8 @@ Attribute VB_Exposed = False
 Private NavegandoDirectorio As Boolean
 
 Private Sub capturarCédulaFiscal_Click()
-    FormCedulaFiscal.Show
+    If EsEmpresaLocal(emp) Then Exit Sub
+    FormCedulaFiscal.Show vbModal
 End Sub
 
 Private Sub configNom_Click()
@@ -337,9 +338,6 @@ inicio:
     z2$ = "##,##0.00"
 
     empresarial
-
-    ' Intentar conexión, pero NO impedir el arranque
-    ConectarBaseDatos
 
     File1.Pattern = "*.NOM"
     Label4.Caption = Dir1.Path
@@ -421,71 +419,49 @@ mens2:
 End Sub
 
 Sub empresarial()
-
     On Error GoTo Empre2
 
-    Close #1
+    'Limpiar empresa anterior
+    emp = ""
 
+    Close #1
     AbreEmpr = "empresa.dno"
 
     '-----------------------------------------
     ' VERIFICAR SI EL ARCHIVO YA EXISTE
     '-----------------------------------------
     If Dir$(AbreEmpr) = "" Then
-
-        Label1.Caption = _
-            "No existe Empresa Cambie subdirectorio o Capture datos"
-
+        Label1.Caption = "No existe Empresa Cambie subdirectorio o Capture datos"
         Label2.Caption = " "
-
         Exit Sub
-
     End If
 
     '-----------------------------------------
     ' ABRIR SOLO SI YA EXISTE
     '-----------------------------------------
     Open AbreEmpr For Random As #1 Len = Len(empresa)
-
     cm = LOF(1) / Len(empresa)
-
     If cm > 0 Then
-
         Get #1, cm, empresa
-
         emp = empresa.name
-
         Label1.Caption = "Empresa : " & empresa.name
-
-        Label2.Caption = _
-            "Año : " & Str$(empresa.ao) & Chr(13) & _
-            " Salario Minimo $" & Str$(empresa.psub) & Chr(13) & _
-            "UMA x dia :$ " & Format(empresa.sm, z1$)
-
+        Label2.Caption = "Año : " & Str$(empresa.ao) & Chr(13) & " Salario Minimo $" & Str$(empresa.psub) & Chr(13) & "UMA x dia :$ " & Format(empresa.sm, z1$)
         Close #1
-
+        
     Else
-
         Close #1
-
-        Label1.Caption = _
-            "No existe Empresa Cambie subdirectorio o Capture datos"
-
+        Label1.Caption = "No existe Empresa Cambie subdirectorio o Capture datos"
         Label2.Caption = " "
 
     End If
-
     Exit Sub
 
 Empre2:
-
+    emp = ""
     On Error Resume Next
-
     Close #1
 
-    Label1.Caption = _
-        "No existe Empresa Cambie subdirectorio o Capture datos"
-
+    Label1.Caption = "No existe Empresa Cambie subdirectorio o Capture datos"
     Label2.Caption = " "
 
 End Sub
@@ -662,22 +638,22 @@ Private Sub nomcap_Click(Index As Integer)
 End Sub
 
 Private Sub percap_Click(Index As Integer)
-  Load Form2
-  Form2.Show
+    Load Form2
+    Form2.Show vbModal
 End Sub
 
 Private Sub PerCfdi_Click()
-   PeCfdi.Show
+    PeCfdi.Show vbModal
 End Sub
 
 Private Sub peredic_Click(Index As Integer)
-  Load Form4
-  Form4.Show
+    Load Form4
+    Form4.Show vbModal
 End Sub
 
 Private Sub perimpr_Click(Index As Integer)
-   Load Form4
-   Form4.Show
+    Load Form4
+    Form4.Show vbModal
 End Sub
 
 Private Sub persal_Click(Index As Integer)
@@ -736,36 +712,59 @@ Load Form19
 Form19.Show
 End Sub
 
-Private Sub ConectarBaseDatos()
+Public Function ConectarBaseDatos() As Boolean
 
-    On Error Resume Next
+    On Error GoTo ErrorConexion
 
-    If con.State <> 0 Then
-        con.Close
+    ConectarBaseDatos = False
+
+    If EsEmpresaLocal(emp) Then
+        DesconectarSIA
+        Exit Function
+    End If
+    If Not RutaSincronizacionValida() Then
+        DesconectarSIA
+        Exit Function
+    End If
+    If con.State = adStateOpen Then
+        ConectarBaseDatos = True
+        Exit Function
     End If
 
-    Err.Clear
+    DesconectarSIA
+
+    'Conexion exclusivamente de lectura
+    con.Mode = adModeRead
+
+    con.ConnectionTimeout = 8
+    con.CommandTimeout = 30
 
     strconnect = "Provider=SQLOLEDB;Data Source=SQL6012.site4now.net;Initial Catalog=db_a4091b_sacmag"
+    con.Open strconnect, "db_a4091b_sacmag_admin", "Sacmag2020"
 
-    con.Open strconnect, _
-             "db_a4091b_sacmag_admin", _
-             "Sacmag2020"
+    ConectarBaseDatos = (con.State = adStateOpen)
+    Exit Function
 
-    ' Si falla SQL, simplemente continuar
-    Err.Clear
+ErrorConexion:
+    Debug.Print "Error de conexion SIA: " & Err.Number & " - " & Err.Description
+    DesconectarSIA
+    ConectarBaseDatos = False
+End Function
 
+Private Sub DesconectarSIA()
+    On Error Resume Next
+    If con.State <> adStateClosed Then
+        con.Close
+    End If
     On Error GoTo 0
-
 End Sub
-Private Sub ActualizarDirectorio()
 
+Private Sub ActualizarDirectorio()
+    
     Dim rutaActual As String
 
     On Error GoTo ErrorActualizar
-
     rutaActual = Trim$(Dir1.Path)
-
     If rutaActual = "" Then Exit Sub
 
     '-----------------------------------------
@@ -794,47 +793,34 @@ Private Sub ActualizarDirectorio()
     ' Guardar último directorio utilizado
     '-----------------------------------------
     On Error Resume Next
-
     Close #7
-
-    Open "C:\GconTA\perma.dno" _
-        For Random As #7 Len = Len(basico)
+    Open "C:\GconTA\perma.dno" For Random As #7 Len = Len(basico)
 
     If Err.Number = 0 Then
-
         fin_basico = LOF(7) / Len(basico)
-
         basico.datoarch = rutaActual
-
         Put #7, 1, basico
-
     End If
-
     Close #7
-
     Err.Clear
-
     On Error GoTo ErrorActualizar
 
     '-----------------------------------------
     ' Actualizar información de la empresa
     '-----------------------------------------
     Close #1
-
+    DesconectarSIA
     empresarial
-
     Exit Sub
 
 ErrorActualizar:
-
     On Error Resume Next
-
     Close #7
 
 End Sub
 Private Sub AbrirDirectorioSeleccionado()
 
-    Dim RutaSeleccionada As String
+    Dim rutaSeleccionada As String
 
     On Error GoTo ErrorDirectorio
 
@@ -842,15 +828,15 @@ Private Sub AbrirDirectorioSeleccionado()
 
     If Dir1.ListIndex < 0 Then Exit Sub
 
-    RutaSeleccionada = Dir1.List(Dir1.ListIndex)
+    rutaSeleccionada = Dir1.List(Dir1.ListIndex)
 
-    If Trim$(RutaSeleccionada) = "" Then Exit Sub
+    If Trim$(rutaSeleccionada) = "" Then Exit Sub
 
     NavegandoDirectorio = True
 
     ' Cambiar realmente al directorio seleccionado
-    If UCase$(Dir1.Path) <> UCase$(RutaSeleccionada) Then
-        Dir1.Path = RutaSeleccionada
+    If UCase$(Dir1.Path) <> UCase$(rutaSeleccionada) Then
+        Dir1.Path = rutaSeleccionada
     End If
 
     NavegandoDirectorio = False

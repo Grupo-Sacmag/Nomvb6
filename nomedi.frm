@@ -143,6 +143,9 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
 Dim ValorAnt
+Private mCargandoPersonal As Boolean
+Private mSinFiltro As Boolean
+
 Sub RecPra()
     ListPer.TextMatrix(ListPer.Row, 1) = Trim(personal.ape1) + " " + Trim(personal.ape2) + " " + Trim(personal.nom)
     ListPer.TextMatrix(ListPer.Row, 2) = Trim(personal.RFC)
@@ -158,26 +161,53 @@ Sub RecPra()
 End Sub
 
 Sub ArchCorr()
-  Close 1, 3
-  Open "personal.dno" For Random As 1 Len = Len(personal)
-  Get 1, rgtro, personal
-  
-  rgtro = ListPer.TextMatrix(ListPer.Row, 0)
-  Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros)
-  Get 3, rgtro, Otros_Rgtros
-  
+
+    Dim id As Long
+    Dim otrosVacios As OtrasCh
+    Dim descripcionError As String
+
+    On Error GoTo ErrorGuardar
+
+    If Not CeldaPersonalEditable() Then Exit Sub
+
+    If Not IdRegistroValido(ListPer.TextMatrix(ListPer.Row, 0), id) Then Exit Sub
+    rgtro = id
+    If id > CantidadRegistrosLocal("personal.dno", Len(personal)) Then Exit Sub
+
+    If ListPer.Col >= 7 And ListPer.Col <= 9 Then
+        If Trim$(ListPer.Text) <> "" Then
+            If Not IsNumeric(ListPer.Text) Then
+                ListPer.Text = ValorAnt
+                TexEdicion.Text = ValorAnt
+                Exit Sub
+            End If
+        End If
+    End If
+
+    If ListPer.Text = CStr(ValorAnt) Then Exit Sub
+    Close 1, 3
+    Open "personal.dno" For Random As #1 Len = Len(personal)
+    Get #1, id, personal
+    Open "PerOtre.dno" For Random As #3 Len = Len(Otros_Rgtros)
+
+    LSet Otros_Rgtros = otrosVacios
+
+    If id <= LOF(3) \ Len(Otros_Rgtros) Then
+        Get #3, id, Otros_Rgtros
+    End If
+
     Select Case ListPer.Col
         Case 0, 1
             Rem nada
         Case 2
             personal.RFC = ListPer.Text
-            Put 1, rgtro, personal
+            Put #1, id, personal
         Case 3
             Otros_Rgtros.curp = ListPer.Text
-            Put 3, rgtro, Otros_Rgtros
+            Put #3, id, Otros_Rgtros
         Case 4
             personal.imss = Replace(LTrim(ListPer.Text), "-", "")
-            Put 1, rgtro, personal
+            Put #1, id, personal
         Case 5
             If ListPer.Text <> "" Then
                 Mes = Mid(ListPer.Text, 4, 2)
@@ -207,7 +237,7 @@ Sub ArchCorr()
             
             End If
             personal.fal = ListPer.Text
-            Put 1, rgtro, personal
+            Put #1, id, personal
 salte5:
         Case 6
             If ListPer.Text <> "" Then
@@ -238,7 +268,7 @@ salte5:
             End If
             
             personal.fab = ListPer.Text
-            Put 1, rgtro, personal
+            Put #1, id, personal
 salte6:
         Case 7
             If ListPer.Text = "" Then ListPer.Text = 0
@@ -257,7 +287,7 @@ salte6:
                         ListPer.TextMatrix(ListPer.Row, 10) = Format(personal.integrado, z2$)
                     End If
             End If
-            Put 1, rgtro, personal
+            Put #1, id, personal
         Case 8
             If ListPer.Text = "" Then ListPer.Text = 0
                 personal.viat = ListPer.Text
@@ -275,7 +305,7 @@ salte6:
                     ListPer.TextMatrix(ListPer.Row, 10) = Format(personal.integrado, z2$)
                 End If
                 
-            Put 1, rgtro, personal
+            Put #1, id, personal
             
         Case 9
             If ListPer.Text = "" Then ListPer.Text = 0
@@ -294,12 +324,31 @@ salte6:
                 ListPer.TextMatrix(ListPer.Row, 10) = Format(personal.integrado, z2$)
             End If
             
-            Put 1, rgtro, personal
+            Put #1, id, personal
         Case 10
             MsgBox "No es posible modificar el salario Integrado "
             Tex_Edicion = ValorAnt
             ListPer.Text = ValorAnt
-        End Select
+            End Select
+
+    ValorAnt = ListPer.Text
+    TexEdicion.Text = ListPer.Text
+
+    GoTo Salida
+
+ErrorGuardar:
+    descripcionError = Err.Description
+    ListPer.Text = ValorAnt
+    TexEdicion.Text = ValorAnt
+
+Salida:
+    On Error Resume Next
+    Close 1, 3
+    On Error GoTo 0
+    If descripcionError <> "" Then
+        MsgBox "No fue posible actualizar el registro." & vbCrLf & descripcionError, vbExclamation, "Edicion de personal"
+    End If
+
 End Sub
 Sub pertit()
     fontviejo = Printer.FontSize
@@ -478,7 +527,7 @@ ErrHandler:
 End Sub
 
 Private Sub Command1_Click()
-Form_Load
+    Form_Load
 End Sub
 
 Private Sub EdCopiar_Click()
@@ -583,35 +632,54 @@ Private Sub EditSelTot_Click()
 End Sub
 
 Private Sub EdPegar_Click()
-  Dim temporal, DeAqui As Integer, RetornoCarro As Long, InicioCopia As Long
-  temporal = Clipboard.GetText(vbCFText)
-  RetornoCarro = ListPer.Col
-  InicioCopia = ListPer.Row
-If temporal <> "" Then
-  Clipboard.Clear
-  DeAqui = 1
-For i = 1 To Len(temporal)
-    Select Case Mid(temporal, i, 1)
-          Case Chr(9)
-          TexEdicion.Text = Mid(temporal, DeAqui, (i - DeAqui))
-          ListPer.Text = Mid(temporal, DeAqui, (i - DeAqui))
-          ListPer.Col = ListPer.Col + 1
-          DeAqui = i + 1
-          Case Chr(13)
-          TexEdicion.Text = Mid(temporal, DeAqui, (i - DeAqui))
-          ListPer.Text = Mid(temporal, DeAqui, (i - DeAqui))
-          ArchCorr
-          ListPer.Row = ListPer.Row + 1
-          DeAqui = i + 1
-          Case Chr(10)
-          ListPer.Col = RetornoCarro
-          DeAqui = i + 1
-          Case Else
-          Rem nada
-    End Select
- Next i
- ListPer.Row = InicioCopia: ListPer.Col = RetornoCarro
-End If
+
+    Dim contenido As String
+    Dim filas As Variant
+    Dim columnas As Variant
+
+    Dim i As Long
+    Dim j As Long
+
+    Dim filaInicial As Long
+    Dim columnaInicial As Long
+    Dim filaDestino As Long
+    Dim columnaDestino As Long
+
+    If Not CeldaPersonalEditable() Then Exit Sub
+
+    contenido = Clipboard.GetText(vbCFText)
+
+    If contenido = "" Then Exit Sub
+
+    contenido = Replace(contenido, vbCrLf, vbLf)
+    contenido = Replace(contenido, vbCr, vbLf)
+
+    filas = Split(contenido, vbLf)
+
+    filaInicial = ListPer.Row
+    columnaInicial = ListPer.Col
+
+    For i = LBound(filas) To UBound(filas)
+        If i = UBound(filas) And filas(i) = "" Then Exit For
+        filaDestino = filaInicial + i
+        If filaDestino >= ListPer.Rows Then Exit For
+        columnas = Split(filas(i), vbTab)
+
+        For j = LBound(columnas) To UBound(columnas)
+            columnaDestino = columnaInicial + j
+            If columnaDestino >= ListPer.Cols Then Exit For
+            ListPer.Row = filaDestino
+            ListPer.Col = columnaDestino
+
+            If CeldaPersonalEditable() Then
+                ValorAnt = ListPer.Text
+                ListPer.Text = UCase$(Trim$(columnas(j)))
+                ArchCorr
+            End If
+        Next j
+    Next i
+    ListPer.Row = filaInicial
+    ListPer.Col = columnaInicial
 End Sub
 
 Private Sub EdSup_Click()
@@ -619,197 +687,188 @@ Private Sub EdSup_Click()
  ListPer.FixedRows = 0
 End Sub
 
-
 Private Sub Form_Load()
-Dim oRS As New ADODB.Recordset
-Dim sSQL As String
-Dim abrEmpresa As String
-On Error Resume Next
+    CargarListaPersonal False, False
+End Sub
 
-    Dim empFile As String
-    Dim empRecord As Integer
-    Dim fNum As Integer
-    empFile = "empresa.dno"
-    If Dir(empFile) <> "" Then
-        fNum = FreeFile
-        Open empFile For Random As #fNum Len = Len(empresa)
-        empRecord = LOF(fNum) / Len(empresa)
-        If empRecord > 0 Then
-            Get #fNum, empRecord, empresa
-        End If
-        Close #fNum
-    End If
+Private Sub CargarListaPersonal(ByVal sinFiltro As Boolean, ByVal sincronizar As Boolean)
+
+    Dim fp As Integer
+    Dim fo As Integer
+    Dim fb As Integer
+    Dim fd As Integer
+
+    Dim registro As Long
+    Dim total As Long
+    Dim anioBaja As Long
+
+    Dim p As per
+    Dim o As OtrasCh
+    Dim b As Clabnx
+    Dim d As sueldosDEON
+
+    Dim otrosVacios As OtrasCh
+    Dim bancoVacio As Clabnx
+    Dim deonVacio As sueldosDEON
+
+    Dim nombreCompleto As String
+    Dim descripcionError As String
+
+    On Error GoTo ErrorCarga
+
+    mCargandoPersonal = True
+    mSinFiltro = sinFiltro
 
     z2$ = "#,###,##0.0000"
 
-    If Not EsEmpresaLocal(emp) Then
+    saldosSIA.Visible = Not EsEmpresaLocal(emp)
+    saldosSIA.Caption = "Sincronizar SIA"
 
-        abrEmpresa = Left(Trim(emp), 4)
+    If EsEmpresaLocal(emp) Then
+        Me.Caption = "Edicion de personal - Modo local"
+    Else
+        Me.Caption = "Edicion de personal - " & EmpresaSIA(emp)
+    End If
+    
+    fp = AbrirLecturaLocal("personal.dno", Len(p))
+    fo = AbrirLecturaLocal("PerOtre.dno", Len(o))
+    fb = AbrirLecturaLocal("bnxcla.dno", Len(b))
+    fd = AbrirLecturaLocal("deon.dno", Len(d))
 
-        Select Case UCase(abrEmpresa)
-            Case "SACM"
-                abrEmpresa = "SACMAG"
-            Case "COOR"
-                abrEmpresa = "CORDINA"
-            Case "EPES"
-                abrEmpresa = "EPESA"
-            Case "SUPE"
-                abrEmpresa = "SUPERVISA"
-            Rem Case "SUPT"
-                Rem abrEmpresa = "SUPTER"
-            Case "CONS"
-                abrEmpresa = "CONSULTE"
-        End Select
+    total = 0
 
-        sSQL = "SELECT idNomina, rfc, curp, nombre, apellidoP, apellidoM " & "FROM datosSat where empresa = '" & abrEmpresa & "'"
+    If fp > 0 Then
+        total = LOF(fp) \ Len(p)
+    End If
 
-        Set oRS = New ADODB.Recordset
-        oRS.CursorLocation = adUseClient
-        oRS.Open sSQL, con, adOpenStatic, adLockBatchOptimistic, adCmdText
-        oRS.MoveFirst
+    Dm = total
 
-        dat.Rows = oRS.RecordCount + 1
-        dat.Cols = oRS.Fields.Count
-        dat.Row = 0: dat.Col = 0
-        dat.Col = 0: dat.CellAlignment = 4: dat.ColWidth(0) = 2800: dat.Text = "ID NÓMINA"
-        dat.Col = 1: dat.CellAlignment = 4: dat.ColWidth(1) = 2800: dat.Text = "RFC"
-        dat.Col = 2: dat.CellAlignment = 4: dat.ColWidth(2) = 2800: dat.Text = "CURP"
-        dat.Col = 3: dat.CellAlignment = 4: dat.ColWidth(3) = 2800: dat.Text = "NOMBRE"
-        dat.Col = 4: dat.CellAlignment = 4: dat.ColWidth(4) = 2800: dat.Text = "APELLIDO P"
-        dat.Col = 5: dat.CellAlignment = 4: dat.ColWidth(5) = 2800: dat.Text = "APELLIDO M"
+    ListPer.Redraw = False
 
-        vardatarows = oRS.GetRows()
+    ListPer.FixedRows = 0
+    ListPer.FixedCols = 0
 
-        For i = 1 To dat.Rows - 1
-            For h = 0 To dat.Cols - 1
-                If (IsNull(vardatarows(h, i - 1))) Then
-                    dat.TextMatrix(i, h) = "N/A"
-                Else
-                    dat.TextMatrix(i, h) = vardatarows(h, i - 1)
-                End If
-            Next h
-        Next i
+    ListPer.Clear
+    ListPer.Cols = 13
+    ListPer.Rows = 1
 
-        oRS.MarshalOptions = adMarshalModifiedOnly
-        Set oRS.ActiveConnection = Nothing
-        oRS.Close
-        Set oRS = Nothing
+    ListPer.Row = 0
 
-        Close 2
-        Open "personal.dno" For Random As 2 Len = Len(personal)
-        Dm = LOF(2) / Len(personal)
-        Close 3
-        Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros)
-        dmper = LOF(3) / Len(Otros_Rgtros)
-        Close 4
-        Rem Open "Bnxcla.dno" For Random As 4 Len = Len(Clbnx)
-        Close 15
-        Open "deon.dno" For Random As 15 Len = Len(DEON)
-        largoDeon = LOF(15) / Len(DEON)
+    ListPer.TextMatrix(0, 0) = "#"
+    ListPer.TextMatrix(0, 1) = "Nombre"
+    ListPer.TextMatrix(0, 2) = "RFC"
+    ListPer.TextMatrix(0, 3) = "CURP"
+    ListPer.TextMatrix(0, 4) = "IMSS"
+    ListPer.TextMatrix(0, 5) = "Fcha.Alta"
+    ListPer.TextMatrix(0, 6) = "Fcha.Baja"
+    ListPer.TextMatrix(0, 7) = "Salario dia"
+    ListPer.TextMatrix(0, 8) = "O.F. dia"
+    ListPer.TextMatrix(0, 9) = "Otros diario"
+    ListPer.TextMatrix(0, 10) = "Integrado"
+    ListPer.TextMatrix(0, 11) = "Tarjeta Bnx"
 
-        For i = 1 To dat.Rows - 1
-            idNomina = dat.TextMatrix(i, 0)
-            Get 2, CInt(idNomina), personal
-            Get 3, CInt(idNomina), Otros_Rgtros
-            personal.RFC = UCase(Trim(dat.TextMatrix(i, 1)))
-            Otros_Rgtros.curp = UCase(Trim(dat.TextMatrix(i, 2)))
-            personal.nom = UCase(Trim(dat.TextMatrix(i, 3)))
-            personal.ape1 = UCase(Trim(dat.TextMatrix(i, 4)))
-            personal.ape2 = UCase(Trim(dat.TextMatrix(i, 5)))
-            Put 2, idNomina, personal
-            Put 3, idNomina, Otros_Rgtros
-        Next i
+    If sinFiltro Then
+        ListPer.TextMatrix(0, 12) = "Sueldo DEON"
+    Else
+        ListPer.TextMatrix(0, 12) = "Impuesto (ISR)"
+    End If
 
-        Close 2, 3, 4, 15
+    ListPer.ColWidth(0) = 400
+    ListPer.ColWidth(1) = 3200
+    ListPer.ColWidth(2) = 2200
+    ListPer.ColWidth(3) = 2200
+    ListPer.ColWidth(4) = 1600
+    ListPer.ColWidth(5) = 1200
+    ListPer.ColWidth(6) = 1200
+    ListPer.ColWidth(7) = 1200
+    ListPer.ColWidth(8) = 1200
+    ListPer.ColWidth(9) = 1200
+    ListPer.ColWidth(10) = 1200
+    ListPer.ColWidth(11) = 2200
+    ListPer.ColWidth(12) = 2200
 
-        If Dm <> 0 Then
-            Form4.Caption = "Edicipon de personal" & " - " & "Estas conectado... "
+    For registro = 1 To total
+
+        Get #fp, registro, p
+
+        LSet o = otrosVacios
+        LSet b = bancoVacio
+        LSet d = deonVacio
+
+        'Conservar posiciones originales
+        If fo > 0 Then
+            If registro <= LOF(fo) \ Len(o) Then
+                Get #fo, registro, o
+            End If
+        End If
+        If fb > 0 Then
+            If registro <= LOF(fb) \ Len(b) Then
+                Get #fb, registro, b
+            End If
+        End If
+        If fd > 0 Then
+            If registro <= LOF(fd) \ Len(d) Then
+                Get #fd, registro, d
+            End If
         End If
 
-    Else
-        Form4.Caption = "Edicipon de personal" & " - " & "Modo local (sin conexión remota)"
+        anioBaja = Val(Mid$(p.fab, 7, 4))
+
+        If Not sinFiltro Then
+
+            If anioBaja > 0 And anioBaja < empresa.ao - 1 Then
+                GoTo SiguienteEmpleado
+            End If
+        End If
+        
+        nombreCompleto = Trim$(TextoLocal(p.ape1) & " " & TextoLocal(p.ape2) & " " & TextoLocal(p.nom))
+
+        'No mostrar posiciones vacias
+        If nombreCompleto = "" Then
+            GoTo SiguienteEmpleado
+        End If
+
+        ListPer.AddItem Format$(registro, "####0") & vbTab & nombreCompleto & vbTab & TextoLocal(p.RFC) & vbTab & TextoLocal(o.curp) & vbTab & (" " & Replace(TextoLocal(p.imss), "-", "")) & vbTab & TextoLocal(p.fal) & _
+            vbTab & TextoLocal(p.fab) & vbTab & Format$(p.ingr, z2$) & vbTab & Format$(p.viat, z2$) & vbTab & Format$(p.otras, z2$) & vbTab & Format$(p.integrado, z2$) & vbTab & TextoLocal(b.Q1)
+            
+        If sinFiltro Then
+            ListPer.TextMatrix(ListPer.Rows - 1, 12) = Format$(d.sueldoDeon, z2$)
+        End If
+
+SiguienteEmpleado:
+    Next registro
+
+    If ListPer.Rows > 1 Then
+        ListPer.FixedRows = 1
+        ListPer.FixedCols = 2
+
+        ListPer.Row = 1
+        ListPer.Col = 2
     End If
+    GoTo Salida
 
-    Open "personal.dno" For Random As 2 Len = Len(personal)
-    Dm = LOF(2) / Len(personal)
-    Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros)
-    dmper = LOF(3) / Len(Otros_Rgtros)
-    Rem Open "Bnxcla.dno" For Random As 4 Len = Len(Clbnx)
-    Open "deon.dno" For Random As 15 Len = Len(DEON)
-    largoDeon = LOF(15) / Len(DEON)
+ErrorCarga:
+    descripcionError = Err.Description
 
-    If dmper < Dm Then
-        If dmper < 1 Then dmper = 1
-        For r = (dmper + 1) To Dm: Get 3, r, Otros_Rgtros
-            Otros_Rgtros.curp = "": Otros_Rgtros.otra = ""
-            Otros_Rgtros.yotra = "": Otros_Rgtros.yporsi = ""
-            Put 3, r, Otros_Rgtros
-        Next r
+Salida:
+    On Error Resume Next
+
+    If fp > 0 Then Close #fp
+    If fo > 0 Then Close #fo
+    If fb > 0 Then Close #fb
+    If fd > 0 Then Close #fd
+
+    ListPer.Redraw = True
+
+    mCargandoPersonal = False
+
+    listper_RowColChange
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        MsgBox "No fue posible cargar el personal." & vbCrLf & descripcionError, vbExclamation, "Edicion de personal"
     End If
-
-    ListPer.Cols = 13: ListPer.Rows = 1: ListPer.Row = 0
-    ListPer.Col = 0: ListPer.CellAlignment = 4: ListPer.ColWidth(0) = 400: ListPer.Text = "#"
-    ListPer.Col = 1: ListPer.CellAlignment = 4: ListPer.ColWidth(1) = 3200: ListPer.Text = "Nombre"
-    ListPer.Col = 2: ListPer.CellAlignment = 4: ListPer.ColWidth(2) = 2200: ListPer.Text = "RFC"
-    ListPer.Col = 3: ListPer.CellAlignment = 4: ListPer.ColWidth(3) = 2200: ListPer.Text = "CURP"
-    ListPer.Col = 4: ListPer.CellAlignment = 4: ListPer.ColWidth(4) = 1600: ListPer.Text = "IMSS"
-    ListPer.Col = 5: ListPer.CellAlignment = 4: ListPer.ColWidth(5) = 1200: ListPer.Text = "Fcha.Alta"
-    ListPer.Col = 6: ListPer.CellAlignment = 4: ListPer.ColWidth(6) = 1200: ListPer.Text = "Fcha.Baja"
-    ListPer.Col = 7: ListPer.CellAlignment = 4: ListPer.ColWidth(7) = 1200: ListPer.Text = "Salario dia"
-    ListPer.Col = 8: ListPer.CellAlignment = 4: ListPer.ColWidth(8) = 1200: ListPer.Text = "O.F. dia"
-    ListPer.Col = 9: ListPer.CellAlignment = 4: ListPer.ColWidth(9) = 1200: ListPer.Text = "Otros diario"
-    ListPer.Col = 10: ListPer.CellAlignment = 4: ListPer.ColWidth(10) = 1200: ListPer.Text = "Integrado"
-    ListPer.Col = 11: ListPer.CellAlignment = 4: ListPer.ColWidth(11) = 2200: ListPer.Text = "Tarjeta Bnx"
-    ListPer.Col = 12: ListPer.CellAlignment = 4: ListPer.ColWidth(12) = 2200: ListPer.Text = "Impuesto (ISR)"
-
-    If Dm > 0 Then
-        For r = 1 To Dm: Get 2, r, personal: Get 3, r, Otros_Rgtros: Get 4, r, Clbnx: Get 15, r, DEON
-             apelativo1$ = "": abaja = Val(Mid(personal.fab, 7, 4))
-             If (abaja > 0) And (abaja < empresa.ao - 1) Then GoTo Sig_te
-             If (personal.ape1 >= "A") Or (personal.ape2 >= "A") Then
-                apelativo1$ = RTrim$(personal.ape1) + " " + RTrim$(personal.ape2) + " " + RTrim$(personal.nom)
-                apelativo$ = Left(apelativo1$, 59) + String$(60 - Len(Left(apelativo1$, 59)), " ")
-
-                Dim lAntig As Integer, dFacto As Double, cSdi As Currency
-                lAntig = CalcularAntiguedad(personal.fal)
-                dFacto = 0
-                factor lAntig, dFacto
-                cSdi = (personal.ingr + personal.viat + personal.otras) * dFacto
-                If empresa.sm > 0 Then
-                    If cSdi > (empresa.sm * 25) Then cSdi = (empresa.sm * 25)
-                End If
-
-                If personal.integrado <> cSdi Then
-                    personal.integrado = cSdi
-                    Put 2, r, personal
-                End If
-
-                ListPer.AddItem Format(r, "####0") _
-                    & Chr(9) & apelativo$ _
-                    & Chr(9) & RTrim(personal.RFC) _
-                    & Chr(9) & RTrim(Otros_Rgtros.curp) _
-                    & Chr(9) & (" " + Replace(RTrim(personal.imss), "-", "")) _
-                    & Chr(9) & RTrim(personal.fal) _
-                    & Chr(9) & RTrim(personal.fab) _
-                    & Chr(9) & Format(personal.ingr, z2) _
-                    & Chr(9) & Format(personal.viat, z2) _
-                    & Chr(9) & Format(personal.otras, z2) _
-                    & Chr(9) & Format(personal.integrado, z2) _
-                    & Chr(9) & Format(Clbnx.Q1, "<")
-             End If
-Sig_te:
-        Next r
-        eliminarTarjetas
-
-        Close 2, 3
-        Else
-        MsgBox "No existe personal para la edicion "
-        Close 2, 3
-        Load Form1
-        Form1.Show
-   End If
-
-Exit Sub
 End Sub
 
 Private Sub eliminarTarjetas()
@@ -871,60 +930,100 @@ errorManejador:
 
 End Sub
 
+Private Function CeldaPersonalEditable() As Boolean
+    Dim id As Long
+
+    CeldaPersonalEditable = False
+
+    If mCargandoPersonal Then Exit Function
+    If ListPer.Row < 1 Then Exit Function
+    If ListPer.Row >= ListPer.Rows Then Exit Function
+
+    If ListPer.Col < 2 Or ListPer.Col > 9 Then Exit Function
+
+    If Not IdRegistroValido(ListPer.TextMatrix(ListPer.Row, 0), id) Then Exit Function
+    
+    CeldaPersonalEditable = True
+End Function
+
 Private Sub listper_EnterCell()
-    If ListPer.Col > 1 And ListPer.Row > 0 Then
+    If CeldaPersonalEditable() Then
         ListPer.CellBackColor = &H80FF80
     End If
 End Sub
 
 Private Sub listper_KeyDown(KeyCode As Integer, Shift As Integer)
-      Select Case KeyCode
-            Case vbKeyDelete
-                Tex_Edicion = ListPer.Text
-                ArchCorr
-            Case vbKeyF2
-                TexEdicion.Text = ListPer.Text
-                TexEdicion.SetFocus
-       End Select
+    Select Case KeyCode
+        Case vbKeyDelete, vbKeyF2
+            If Not CeldaPersonalEditable() Then
+                KeyCode = 0
+                Exit Sub
+            End If
+    End Select
+
+    Select Case KeyCode
+        Case vbKeyDelete
+            ValorAnt = ListPer.Text
+            ListPer.Text = ""
+            ArchCorr
+            KeyCode = 0
+
+        Case vbKeyF2
+            TexEdicion.Text = ListPer.Text
+            TexEdicion.SetFocus
+            TexEdicion.SelStart = Len(TexEdicion.Text)
+            TexEdicion.SelLength = 0
+            KeyCode = 0
+    End Select
 End Sub
 
 Private Sub ListPer_KeyPress(KeyAscii As Integer)
-     Select Case KeyAscii
-         Case 13:
-            rgtro = ListPer.TextMatrix(ListPer.Row, 0)
-            Load Form2
-            Form2.cargarEmpleado (rgtro)
-            Form2.Show 1
-            
-            Close 2
-            Open "personal.dno" For Random As 2 Len = Len(personal)
-            Get 2, rgtro, personal
-            Close 3
-            Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros)
-            dmper = LOF(3) / Len(personal)
-            RecPra
-            TexEdicion.Text = ListPer.Text
-            Close 2, 3
-         Case 27
-         Case Else
-     End Select
+    Dim id As Long
+    
+    If KeyAscii <> 13 Then Exit Sub
+    KeyAscii = 0
+
+    If ListPer.Row < 1 Then Exit Sub
+    If Not IdRegistroValido(ListPer.TextMatrix(ListPer.Row, 0), id) Then Exit Sub
+    Load Form2
+
+    If Form2.cargarEmpleado(id) Then
+        Form2.Show vbModal
+    Else
+        Unload Form2
+    End If
+
+    'Actualizar lista sin volver a sincronizar SIA
+    CargarListaPersonal mSinFiltro, False
+
 End Sub
 
 Private Sub listper_LeaveCell()
-    If ListPer.Col > 1 And ListPer.Row > 0 Then
-        ListPer.Text = UCase(TexEdicion.Text)
+    If mCargandoPersonal Then Exit Sub
+    If ListPer.Row > 0 Then
         ListPer.CellBackColor = vbWhite
     End If
 End Sub
 
 Private Sub listper_RowColChange()
+    If mCargandoPersonal Then Exit Sub
     ValorAnt = ListPer.Text
+    TexEdicion.Locked = Not CeldaPersonalEditable()
     TexEdicion.Text = ListPer.Text
 End Sub
 
-
 Private Sub saldosSIA_Click()
-    actualizarSaldos
+
+    If EsEmpresaLocal(emp) Then Exit Sub
+
+    Me.Caption = "Sincronizando personal con SIA..."
+    Me.Refresh
+
+    If SincronizarPersonalSIA(False) Then
+        CargarListaPersonal mSinFiltro, False
+    Else
+        Me.Caption = "Edicion de personal - " & EmpresaSIA(emp)
+    End If
 End Sub
 
 Private Sub sinFiltroCarga_Click()
@@ -932,262 +1031,35 @@ Private Sub sinFiltroCarga_Click()
 End Sub
 
 Private Sub TexEdicion_Change()
-    ListPer.Text = TexEdicion.Text
+    'Guardar solamente al confirmar con Enter
 End Sub
 
 Private Sub TexEdicion_KeyPress(KeyAscii As Integer)
+    If Not CeldaPersonalEditable() Then
+        KeyAscii = 0
+        Exit Sub
+    End If
+    
     Select Case KeyAscii
         Case 13
-            TexEdicion.Text = UCase(TexEdicion.Text)
-            ListPer.Text = TexEdicion.Text
+            KeyAscii = 0
+            ListPer.Text = UCase$(Trim$(TexEdicion.Text))
             ArchCorr
             ListPer.SetFocus
-       Case 27
-            TexEdicion.Text = ListPer.Text
+            
+        Case 27
+            KeyAscii = 0
+            TexEdicion.Text = ValorAnt
+            ListPer.SetFocus
     End Select
 End Sub
 
 Public Sub actualizarSaldos()
-    If EsEmpresaLocal(emp) Then
-        MsgBox "Esta empresa no sincroniza saldos con la BD remota.", vbInformation
-        Exit Sub
-    End If
-    On Error GoTo ErrorSalarios
-    
-    Dim i As Integer
-    Dim sueldoBruto As Currency
-    Dim instruccionSQL As String
-    Dim numeroEmpleado As Integer
-    Dim abrEmpresa As String
-    
-    ' Abreviatura de la empresa
-    abrEmpresa = Left(Trim(emp), 4)
-  
-    ' Mapeo de abreviaturas a nombres de tabla
-    Select Case UCase(abrEmpresa)
-        Case "SACM"
-            abrEmpresa = "SACMAG"
-        Case "CORD"
-            abrEmpresa = "CORDINA"
-        Rem Case "SUPT"
-            Rem abrEmpresa = "SUPTER"
-    End Select
-
-    ' Recorrer las filas de ListPer
-    For i = 1 To ListPer.Rows - 1
-        ' Calcular el sueldo bruto
-        sueldoBruto = ListPer.TextMatrix(i, 7) * 30
-        numeroEmpleado = ListPer.TextMatrix(i, 0)
-        
-        ' Verificar si el sueldo bruto es distinto de cero
-        If sueldoBruto <> 0 Then
-            instruccionSQL = "UPDATE " & abrEmpresa & " SET sueldonomina = '" & sueldoBruto & "' WHERE id = " & numeroEmpleado
-            
-            ' Abrir y ejecutar la instrucción SQL
-            con.BeginTrans  ' Comenzar una transacción (si es necesario)
-            con.Execute instruccionSQL  ' Ejecutar la instrucción SQL directamente
-        
-            con.CommitTrans  ' Confirmar la transacción (si es necesario)
-        End If
-    Next i
-
-    ' Mostrar mensaje de éxito
-    MsgBox "Los sueldos fueron actualizados con éxito", vbInformation
-
-    Exit Sub
-
-ErrorSalarios:
-    ' Manejo de errores
-    MsgBox "Error " & Err.Number & ": " & Err.Description, vbExclamation
-    con.RollbackTrans  ' Revertir la transacción en caso de error
-    Resume Next
+    'Deshabilitado hasta validar la relacion de IDs remotos
 End Sub
 
-
 Private Sub cargarEmpleadosSinFiltro()
-Dim oRS As New ADODB.Recordset
-    Dim sSQL As String
-    Dim abrEmpresa As String
-    On Error Resume Next
-
-    Dim empFile As String
-    Dim empRecord As Integer
-    Dim fNum As Integer
-    empFile = "empresa.dno"
-    If Dir(empFile) <> "" Then
-        fNum = FreeFile
-        Open empFile For Random As #fNum Len = Len(empresa)
-        empRecord = LOF(fNum) / Len(empresa)
-        If empRecord > 0 Then
-            Get #fNum, empRecord, empresa
-        End If
-        Close #fNum
-    End If
-
-    z2$ = "#,###,##0.0000"
-
-    If Not EsEmpresaLocal(emp) Then
-
-        abrEmpresa = Left(Trim(emp), 4)
-
-        Select Case UCase(abrEmpresa)
-            Case "SACM"
-                abrEmpresa = "SACMAG"
-            Case "GEOA"
-                abrEmpresa = "GEOAMBIENTE"
-            Case "COOR"
-                abrEmpresa = "CORDINA"
-            Case "EPES"
-                abrEmpresa = "EPESA"
-            Rem Case "SUPT"
-                Rem abrEmpresa = "SUPTER"
-            Case "CONS"
-                abrEmpresa = "CONSULTE"
-        End Select
-
-        sSQL = "SELECT idNomina, rfc, curp, nombre, apellidoP, apellidoM " & "FROM datosSat where empresa = '" & abrEmpresa & "'"
-        Set oRS = New ADODB.Recordset
-        oRS.CursorLocation = adUseClient
-        oRS.Open sSQL, con, adOpenStatic, adLockBatchOptimistic, adCmdText
-        oRS.MoveFirst
-
-        dat.Rows = oRS.RecordCount + 1
-        dat.Cols = oRS.Fields.Count
-        dat.Row = 0: dat.Col = 0
-        dat.Col = 0: dat.CellAlignment = 4: dat.ColWidth(0) = 2800: dat.Text = "ID NÓMINA"
-        dat.Col = 1: dat.CellAlignment = 4: dat.ColWidth(1) = 2800: dat.Text = "RFC"
-        dat.Col = 2: dat.CellAlignment = 4: dat.ColWidth(2) = 2800: dat.Text = "CURP"
-        dat.Col = 3: dat.CellAlignment = 4: dat.ColWidth(3) = 2800: dat.Text = "NOMBRE"
-        dat.Col = 4: dat.CellAlignment = 4: dat.ColWidth(4) = 2800: dat.Text = "APELLIDO P"
-        dat.Col = 5: dat.CellAlignment = 4: dat.ColWidth(5) = 2800: dat.Text = "APELLIDO M"
-
-        vardatarows = oRS.GetRows()
-        For i = 1 To dat.Rows - 1
-            For h = 0 To dat.Cols - 1
-                If (IsNull(vardatarows(h, i - 1))) Then
-                    dat.TextMatrix(i, h) = "N/A"
-                Else
-                    dat.TextMatrix(i, h) = vardatarows(h, i - 1)
-                End If
-            Next h
-        Next i
-
-        oRS.MarshalOptions = adMarshalModifiedOnly
-        Set oRS.ActiveConnection = Nothing
-        oRS.Close
-        Set oRS = Nothing
-
-        Close 2
-        Open "personal.dno" For Random As 2 Len = Len(personal)
-        Dm = LOF(2) / Len(personal)
-        Close 3
-        Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros)
-        dmper = LOF(3) / Len(Otros_Rgtros)
-        Close 4
-        Open "Bnxcla.dno" For Random As 4 Len = Len(Clbnx)
-        Close 15
-        Open "deon.dno" For Random As 15 Len = Len(DEON)
-        largoDeon = LOF(15) / Len(DEON)
-
-        For i = 1 To dat.Rows - 1
-            idNomina = dat.TextMatrix(i, 0)
-            Get 2, CInt(idNomina), personal
-            Get 3, CInt(idNomina), Otros_Rgtros
-            personal.RFC = UCase(Trim(dat.TextMatrix(i, 1)))
-            Otros_Rgtros.curp = UCase(Trim(dat.TextMatrix(i, 2)))
-            personal.nom = UCase(Trim(dat.TextMatrix(i, 3)))
-            personal.ape1 = UCase(Trim(dat.TextMatrix(i, 4)))
-            personal.ape2 = UCase(Trim(dat.TextMatrix(i, 5)))
-            Put 2, idNomina, personal
-            Put 3, idNomina, Otros_Rgtros
-        Next i
-
-        Close 2, 3, 4, 15
-
-        If Dm <> 0 Then
-            Form4.Caption = "Edicipon de personal" & " - " & "Estas conectado... "
-        End If
-
-    Else
-        Form4.Caption = "Edicipon de personal" & " - " & "Modo local (sin conexión remota)"
-    End If
-
-    Open "personal.dno" For Random As 2 Len = Len(personal)
-    Dm = LOF(2) / Len(personal)
-    Open "PerOtre.dno" For Random As 3 Len = Len(Otros_Rgtros)
-    dmper = LOF(3) / Len(Otros_Rgtros)
-    Open "Bnxcla.dno" For Random As 4 Len = Len(Clbnx)
-    Open "deon.dno" For Random As 15 Len = Len(DEON)
-    largoDeon = LOF(15) / Len(DEON)
-
-    If dmper < Dm Then
-        If dmper < 1 Then dmper = 1
-        For r = (dmper + 1) To Dm: Get 3, r, Otros_Rgtros
-            Otros_Rgtros.curp = "": Otros_Rgtros.otra = ""
-            Otros_Rgtros.yotra = "": Otros_Rgtros.yporsi = ""
-            Put 3, r, Otros_Rgtros
-        Next r
-    End If
-
-    ListPer.Cols = 13: ListPer.Rows = 1: ListPer.Row = 0
-    ListPer.Col = 0: ListPer.CellAlignment = 4: ListPer.ColWidth(0) = 400: ListPer.Text = "#"
-    ListPer.Col = 1: ListPer.CellAlignment = 4: ListPer.ColWidth(1) = 3200: ListPer.Text = "Nombre"
-    ListPer.Col = 2: ListPer.CellAlignment = 4: ListPer.ColWidth(2) = 2200: ListPer.Text = "RFC"
-    ListPer.Col = 3: ListPer.CellAlignment = 4: ListPer.ColWidth(3) = 2200: ListPer.Text = "CURP"
-    ListPer.Col = 4: ListPer.CellAlignment = 4: ListPer.ColWidth(4) = 1600: ListPer.Text = "IMSS"
-    ListPer.Col = 5: ListPer.CellAlignment = 4: ListPer.ColWidth(5) = 1200: ListPer.Text = "Fcha.Alta"
-    ListPer.Col = 6: ListPer.CellAlignment = 4: ListPer.ColWidth(6) = 1200: ListPer.Text = "Fcha.Baja"
-    ListPer.Col = 7: ListPer.CellAlignment = 4: ListPer.ColWidth(7) = 1200: ListPer.Text = "Salario dia"
-    ListPer.Col = 8: ListPer.CellAlignment = 4: ListPer.ColWidth(8) = 1200: ListPer.Text = "O.F. dia"
-    ListPer.Col = 9: ListPer.CellAlignment = 4: ListPer.ColWidth(9) = 1200: ListPer.Text = "Otros diario"
-    ListPer.Col = 10: ListPer.CellAlignment = 4: ListPer.ColWidth(10) = 1200: ListPer.Text = "Integrado"
-    ListPer.Col = 11: ListPer.CellAlignment = 4: ListPer.ColWidth(11) = 2200: ListPer.Text = "Tarjeta Bnx"
-    ListPer.Col = 12: ListPer.CellAlignment = 4: ListPer.ColWidth(12) = 2200: ListPer.Text = "Sueldo DEON"
-
-    If Dm > 0 Then
-        For r = 1 To Dm: Get 2, r, personal: Get 3, r, Otros_Rgtros: Get 4, r, Clbnx: Get 15, r, DEON
-             apelativo1$ = "": abaja = Val(Mid(personal.fab, 7, 4))
-                apelativo1$ = RTrim$(personal.ape1) + " " + RTrim$(personal.ape2) + " " + RTrim$(personal.nom)
-                apelativo$ = Left(apelativo1$, 59) + String$(60 - Len(Left(apelativo1$, 59)), " ")
-
-                Dim lAntig2 As Integer, dFacto2 As Double, cSdi2 As Currency
-                lAntig2 = CalcularAntiguedad(personal.fal)
-                dFacto2 = 0
-                factor lAntig2, dFacto2
-                cSdi2 = (personal.ingr + personal.viat + personal.otras) * dFacto2
-                If empresa.sm > 0 Then
-                    If cSdi2 > (empresa.sm * 25) Then cSdi2 = (empresa.sm * 25)
-                End If
-
-                If personal.integrado <> cSdi2 Then
-                    personal.integrado = cSdi2
-                    Put 2, r, personal
-                End If
-
-                ListPer.AddItem Format(r, "####0") _
-                    & Chr(9) & apelativo$ _
-                    & Chr(9) & RTrim(personal.RFC) _
-                    & Chr(9) & RTrim(Otros_Rgtros.curp) _
-                    & Chr(9) & (" " + Replace(RTrim(personal.imss), "-", "")) _
-                    & Chr(9) & RTrim(personal.fal) _
-                    & Chr(9) & RTrim(personal.fab) _
-                    & Chr(9) & Format(personal.ingr, z2) _
-                    & Chr(9) & Format(personal.viat, z2) _
-                    & Chr(9) & Format(personal.otras, z2) _
-                    & Chr(9) & Format(personal.integrado, z2) _
-                    & Chr(9) & Format(Clbnx.Q1, "<") _
-                    & Chr(9) & Format(DEON.sueldoDeon, z2)
-        Next r
-        Close 2, 3
-    Else
-        MsgBox "No existe personal para la edicion "
-        Close 2, 3
-        Load Form1
-        Form1.Show
-    End If
-Exit Sub
-
-
+    CargarListaPersonal True, False
 End Sub
 
 Public Sub calcularYAsignarImpuesto()

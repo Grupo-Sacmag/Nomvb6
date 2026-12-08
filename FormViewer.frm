@@ -276,6 +276,7 @@ Public Sub LoadPayroll(ByVal fName As String)
     mRutaNominaVista = fName
     mEsNuevaVersion = False
     mTotalBnx = 0
+    CmdModificar.Visible = False
 
     Set fso = CreateObject("Scripting.FileSystemObject")
 
@@ -342,16 +343,17 @@ Public Sub LoadPayroll(ByVal fName As String)
     '========================================================
 
     estadoControl = LeerControlNomina(fName, datosControl)
-    mEsNuevaVersion = (estadoControl = 1)
-    If mEsNuevaVersion Then
-        N_ormal = datosControl.Tipo
+    mEsNuevaVersion = False
+
+    If estadoControl = 1 Then
+        mEsNuevaVersion = (datosControl.Version = 2)
+    End If
+
+    'Identificar por el nombre del archivo
+    If EsNombreNominaNormal(nameOnly) Then
+        N_ormal = 0
     Else
-        'Nominas anteriores
-        If IsNormalPayrollName(nameOnly) Then
-            N_ormal = 0
-        Else
-            N_ormal = 1
-        End If
+        N_ormal = 1
     End If
 
     If N_ormal = 0 Then
@@ -414,26 +416,14 @@ Public Sub LoadPayroll(ByVal fName As String)
     '========================================================
 
     If nm < Dm Then
-
         fi_nm = nm
-
     Else
-
         fi_nm = Dm
-
     End If
-
-
     If fi_nm <= 0 Then
-
-        MsgBox "No existen registros compatibles entre la nómina " & _
-               "y personal.dno.", _
-               vbInformation, "Visor de Nómina"
-
+        MsgBox "No existen registros compatibles entre la nómina y personal.dno.", vbInformation, "Visor de Nómina"
         GoTo Salida
-
     End If
-
 
     '========================================================
     ' PREPARAR GRID COMPLETAMENTE DESDE CERO
@@ -550,11 +540,10 @@ Public Sub LoadPayroll(ByVal fName As String)
     ConNom1.Redraw = True
     ProgressBar1.Visible = False
     CargaCorrecta = True
+    CmdModificar.Visible = False
 
-    If mEsNuevaVersion And nm <= Dm Then
+    If nm <= Dm Then
         CmdModificar.Visible = NominaPuedeModificarse(mRutaNominaVista)
-    Else
-        CmdModificar.Visible = False
     End If
     GoTo Salida
     
@@ -585,27 +574,6 @@ Salida:
     CerrarArchivosVisor
     cargandoNomina = False
 End Sub
-
-Private Function IsNormalPayrollName(ByVal fName As String) As Boolean
-    Dim namePart As String
-    If Len(fName) = 12 Then
-        namePart = UCase(Left$(fName, 3))
-        If namePart = "ENE" Or namePart = "FEB" Or namePart = "MAR" Or namePart = "ABR" Or _
-           namePart = "MAY" Or namePart = "JUN" Or namePart = "JUL" Or namePart = "AGO" Or _
-           namePart = "SEP" Or namePart = "OCT" Or namePart = "NOV" Or namePart = "DIC" Then
-            
-            Dim q As String
-            q = Mid$(fName, 4, 1)
-            If q = "1" Or q = "2" Then
-                If IsNumeric(Mid$(fName, 5, 4)) Then
-                    IsNormalPayrollName = True
-                    Exit Function
-                End If
-            End If
-        End If
-    End If
-    IsNormalPayrollName = False
-End Function
 
 Sub carganom()
 

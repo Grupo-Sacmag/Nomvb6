@@ -281,42 +281,88 @@ Public RutaEdicionSolicitada As String
  Public obra(22) As Currency, porcentaje(22) As Currency, Base_anual1 As Currency, Psub_Extra As Currency
  Public estadoDelaConexion
  
+ Public Function EmpresaSIA(ByVal nombreEmpresa As String) As String
+
+    EmpresaSIA = ""
+
+    'Respetar empresas creadas localmente
+    If Dir$("empresa_local.flag") <> "" Then Exit Function
+
+    Select Case UCase$(Left$(Trim$(nombreEmpresa), 4))
+        Case "SACM"
+            EmpresaSIA = "SACMAG"
+        Case "COOR", "CORD"
+            EmpresaSIA = "CORDINA"
+    End Select
+End Function
+
 Public Function EsEmpresaLocal(ByVal nombreEmpresa As String) As Boolean
+    EsEmpresaLocal = (EmpresaSIA(nombreEmpresa) = "")
+End Function
 
-    ' =========================================================
-    ' 1. EMPRESA GENERADA LOCALMENTE
-    '
-    ' Si existe el archivo bandera, esta empresa NO debe
-    ' consultar ni modificar la BD remota.
-    ' =========================================================
+Public Function IdRegistroValido(ByVal valor As Variant, ByRef id As Long) As Boolean
+    Dim numero As Double
 
-    If Dir$("empresa_local.flag") <> "" Then
-        EsEmpresaLocal = True
-        Exit Function
+    On Error GoTo Salida
+
+    IdRegistroValido = False
+    id = 0
+
+    If IsNull(valor) Then Exit Function
+    If Not IsNumeric(valor) Then Exit Function
+
+    numero = CDbl(valor)
+
+    If numero < 1 Then Exit Function
+    If numero > 2147483647# Then Exit Function
+    If numero <> Fix(numero) Then Exit Function
+
+    id = CLng(numero)
+
+    IdRegistroValido = True
+
+Salida:
+
+End Function
+
+Public Function ValorSIA(ByVal valor As Variant) As String
+    
+    ValorSIA = ""
+    
+    If IsNull(valor) Then Exit Function
+    If IsEmpty(valor) Then Exit Function
+    
+    ValorSIA = Trim$(CStr(valor))
+    
+    If UCase$(ValorSIA) = "N/A" Then
+        ValorSIA = ""
     End If
 
+End Function
 
-    ' =========================================================
-    ' 2. REGLAS LEGACY QUE YA EXISTÍAN
-    ' =========================================================
+Public Function IdentidadPersonalCoincide(ByVal rfcLocal As String, ByVal curpLocal As String, ByVal rfcRemoto As String, ByVal curpRemoto As String) As Boolean
 
-    If InStr(1, UCase$(Trim$(nombreEmpresa)), "JRI") > 0 Then
-        EsEmpresaLocal = True
-        Exit Function
+    Dim coincideRFC As Boolean
+    Dim coincideCURP As Boolean
+
+    rfcLocal = UCase$(ValorSIA(rfcLocal))
+    curpLocal = UCase$(ValorSIA(curpLocal))
+
+    rfcRemoto = UCase$(ValorSIA(rfcRemoto))
+    curpRemoto = UCase$(ValorSIA(curpRemoto))
+
+    IdentidadPersonalCoincide = False
+
+    If rfcLocal <> "" And rfcRemoto <> "" Then
+        If rfcLocal <> rfcRemoto Then Exit Function
+        coincideRFC = True
     End If
 
-    If UCase$(Trim$(nombreEmpresa)) = "SUPTER MONTEREY" Then
-        EsEmpresaLocal = True
-        Exit Function
+    If curpLocal <> "" And curpRemoto <> "" Then
+        If curpLocal <> curpRemoto Then Exit Function
+        coincideCURP = True
     End If
-
-
-    ' =========================================================
-    ' 3. RESTO DE EMPRESAS
-    ' =========================================================
-
-    EsEmpresaLocal = False
-
+    IdentidadPersonalCoincide = coincideRFC Or coincideCURP
 End Function
  
 Sub veridir()
@@ -1007,30 +1053,71 @@ Error_Handler:
     End If
 End Function
 
+Public Function EsNombreNominaNormal(ByVal nombreArchivo As String) As Boolean
+
+    Dim nombre As String
+    Dim posicion As Long
+
+    EsNombreNominaNormal = False
+    nombre = UCase$(Trim$(nombreArchivo))
+
+    'Obtener solamente el nombre del archivo
+    posicion = InStrRev(nombre, "\")
+
+    If posicion > 0 Then
+        nombre = Mid$(nombre, posicion + 1)
+    End If
+
+    'Formato: MES + QUINCENA + ANIO + .NOM
+    If Len(nombre) <> 12 Then Exit Function
+    If Right$(nombre, 4) <> ".NOM" Then Exit Function
+
+    Select Case Left$(nombre, 3)
+        Case "ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"
+        Case Else
+            Exit Function
+    End Select
+
+    'Primera o segunda quincena
+    If Mid$(nombre, 4, 1) <> "1" And Mid$(nombre, 4, 1) <> "2" Then
+        Exit Function
+    End If
+
+    'Validar los cuatro digitos del ejercicio
+    If Not (Mid$(nombre, 5, 4) Like "####") Then
+        Exit Function
+    End If
+
+    EsNombreNominaNormal = True
+
+End Function
+
 Private Function RutaControlNomina(ByVal rutaNomina As String) As String
     Dim fso As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
     RutaControlNomina = fso.BuildPath(fso.GetParentFolderName(rutaNomina), "FeCoNom.dno")
 End Function
 
-Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As String, ByRef datos As ControlFechaNomina) As Integer
+Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As String, ByRef Datos As ControlFechaNomina) As Integer
     Dim i As Long
     Dim total As Long
     Dim encontrado As Long
 
     BuscarControlNomina = -1
 
-    If LOF(canal) Mod Len(datos) <> 0 Then Exit Function
+    If LOF(canal) Mod Len(Datos) <> 0 Then Exit Function
 
-    total = LOF(canal) \ Len(datos)
+    total = LOF(canal) \ Len(Datos)
 
     For i = 1 To total
-        Get #canal, i, datos
-        If datos.Version <> 1 Then Exit Function
-        If StrComp(Trim$(datos.Archivo), nombre, vbTextCompare) = 0 Then
-            If datos.Tipo <> 0 And datos.Tipo <> 1 Then Exit Function
-            If datos.Creacion <= 0 Then Exit Function
-            If datos.FechaLimite <= datos.Creacion Then Exit Function
+        Get #canal, i, Datos
+        If Datos.Version <> 1 And Datos.Version <> 2 Then
+            Exit Function
+        End If
+        If StrComp(Trim$(Datos.Archivo), nombre, vbTextCompare) = 0 Then
+            If Datos.Tipo <> 0 And Datos.Tipo <> 1 Then Exit Function
+            If Datos.Creacion <= 0 Then Exit Function
+            If Datos.FechaLimite <= Datos.Creacion Then Exit Function
 
             'Conservar la ultima generacion registrada
             encontrado = i
@@ -1040,12 +1127,12 @@ Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As Str
     If encontrado = 0 Then
         BuscarControlNomina = 0
     Else
-        Get #canal, encontrado, datos
+        Get #canal, encontrado, Datos
         BuscarControlNomina = 1
     End If
 End Function
 
-Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef datos As ControlFechaNomina) As Integer
+Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef Datos As ControlFechaNomina) As Integer
 
     Dim fso As Object
     Dim rutaControl As String
@@ -1064,10 +1151,19 @@ Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef datos As Con
     End If
 
     canal = FreeFile
-    Open rutaControl For Random Access Read As #canal Len = Len(datos)
+    Open rutaControl For Random Access Read As #canal Len = Len(Datos)
     abierto = True
-    LeerControlNomina = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), datos)
-
+    LeerControlNomina = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), Datos)
+    
+    'Actualizar plazo de normales anteriores en memoria
+    If LeerControlNomina = 1 Then
+        If Datos.Version = 1 And Datos.Tipo = 0 Then
+            If EsNombreNominaNormal(Datos.Archivo) Then
+                Datos.FechaLimite = DateAdd("d", 15, Datos.Creacion)
+            End If
+        End If
+    End If
+    
     Close #canal
 
     Exit Function
@@ -1078,7 +1174,7 @@ ErrorControl:
     LeerControlNomina = -1
 End Function
 
-Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef datos As ControlFechaNomina, ByRef detalleError As String) As Boolean
+Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef Datos As ControlFechaNomina, ByRef detalleError As String) As Boolean
 
     Dim fso As Object
     Dim rutaControl As String
@@ -1104,7 +1200,7 @@ Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef datos As 
     rutaControl = RutaControlNomina(rutaNomina)
     canal = FreeFile
 
-    Open rutaControl For Random Access Read Write Lock Read Write As #canal Len = Len(datos)
+    Open rutaControl For Random Access Read Write Lock Read Write As #canal Len = Len(Datos)
     
     abierto = True
     resultado = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), existente)
@@ -1121,21 +1217,30 @@ Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef datos As 
     End If
 
     'Registrar una nueva generacion
-    datos.Version = 1
-    datos.Archivo = UCase$(fso.GetFileName(rutaNomina))
-    datos.Creacion = Now
+    Datos.Version = 2
+    Datos.Archivo = UCase$(fso.GetFileName(rutaNomina))
+    Datos.Creacion = Now
 
-    If datos.Tipo = 0 Then
-        datos.FechaLimite = DateAdd("d", 10, datos.Creacion)
-    ElseIf datos.Tipo = 1 Then
-        datos.FechaLimite = DateAdd("yyyy", 1, datos.Creacion)
+    If EsNombreNominaNormal(Datos.Archivo) Then
+        If Datos.Tipo <> 0 Then
+            detalleError = "El nombre corresponde a una nomina normal."
+            GoTo Salida
+        End If
+
+        'Nomina normal: 15 dias naturales
+        Datos.FechaLimite = DateAdd("d", 15, Datos.Creacion)
     Else
-        detalleError = "El tipo de nomina no es valido."
-        GoTo Salida
+        If Datos.Tipo <> 1 Then
+            detalleError = "El nombre corresponde a una nomina especial."
+            GoTo Salida
+        End If
+
+        'Nomina especial: un anio calendario
+        Datos.FechaLimite = DateAdd("yyyy", 1, Datos.Creacion)
     End If
 
     'Agregar registro sin eliminar los anteriores
-    Put #canal, (LOF(canal) \ Len(datos)) + 1, datos
+    Put #canal, (LOF(canal) \ Len(Datos)) + 1, Datos
 
     Close #canal
     abierto = False
@@ -1156,9 +1261,10 @@ End Function
 
 Public Function NominaPuedeModificarse(ByVal rutaNomina As String) As Boolean
 
-    Dim datos As ControlFechaNomina
+    Dim Datos As ControlFechaNomina
     Dim fechaActual As Date
     Dim fso As Object
+    Dim esNormal As Boolean
 
     On Error GoTo Salida
 
@@ -1168,14 +1274,229 @@ Public Function NominaPuedeModificarse(ByVal rutaNomina As String) As Boolean
 
     If Not fso.FileExists(rutaNomina) Then Exit Function
 
-    If LeerControlNomina(rutaNomina, datos) <> 1 Then Exit Function
+    'Las nominas sin registro son historicas
+    If LeerControlNomina(rutaNomina, Datos) <> 1 Then
+        Exit Function
+    End If
 
+    esNormal = EsNombreNominaNormal(rutaNomina)
+
+    If esNormal Then
+        'Validar tipo registrado
+        If Datos.Tipo <> 0 Then Exit Function
+
+        'Normales registradas con ambas versiones
+        If Datos.Version <> 1 And Datos.Version <> 2 Then
+            Exit Function
+        End If
+    Else
+        'Validar tipo registrado
+        If Datos.Tipo <> 1 Then Exit Function
+
+        'Especiales anteriores: solo consulta
+        If Datos.Version <> 2 Then Exit Function
+    End If
+
+    'Conservar proteccion del ejercicio fiscal
+    If Datos.Anio <> empresa.ao Then Exit Function
     fechaActual = Now
-
-    If fechaActual < datos.Creacion Then Exit Function
-    If fechaActual > datos.FechaLimite Then Exit Function
-
+    If fechaActual < Datos.Creacion Then Exit Function
+    If fechaActual > Datos.FechaLimite Then Exit Function
     NominaPuedeModificarse = True
 Salida:
+
+End Function
+
+Public Function AbrirLecturaLocal(ByVal Archivo As String, ByVal tamRegistro As Long) As Integer
+
+    Dim canal As Integer
+    Dim numeroError As Long
+    Dim descripcionError As String
+
+    On Error GoTo ErrorLectura
+
+    AbrirLecturaLocal = 0
+
+    If Dir$(Archivo) = "" Then Exit Function
+
+    canal = FreeFile
+
+    Open Archivo For Random Access Read As #canal Len = tamRegistro
+    If LOF(canal) Mod tamRegistro <> 0 Then
+        Err.Raise vbObjectError + 801, , "Archivo incompleto: " & Archivo
+    End If
+    AbrirLecturaLocal = canal
+    Exit Function
+
+ErrorLectura:
+    numeroError = Err.Number
+    descripcionError = Err.Description
+    On Error Resume Next
+    If canal > 0 Then Close #canal
+    On Error GoTo 0
+    Err.Raise numeroError, "AbrirLecturaLocal", descripcionError
+End Function
+
+Public Function CantidadRegistrosLocal(ByVal Archivo As String, ByVal tamRegistro As Long) As Long
+
+    CantidadRegistrosLocal = 0
+    
+    If Dir$(Archivo) = "" Then Exit Function
+    If FileLen(Archivo) Mod tamRegistro <> 0 Then
+        Err.Raise vbObjectError + 802, , "Archivo incompleto: " & Archivo
+    End If
+    CantidadRegistrosLocal = FileLen(Archivo) \ tamRegistro
+End Function
+
+Public Function SincronizarPersonalSIA(ByVal datosFiscales As Boolean) As Boolean
+    Static sincronizando As Boolean
+
+    Dim nuevos As Long
+    Dim completados As Long
+    Dim omitidos As Long
+
+    Dim empresaSAT As String
+    Dim descripcionError As String
+    Dim mensaje As String
+
+    Dim personalAnterior As per
+    Dim otrosAnteriores As OtrasCh
+    Dim cfdiAnterior As EMP_1
+
+    SincronizarPersonalSIA = False
+
+    If sincronizando Then Exit Function
+
+    empresaSAT = EmpresaSIA(emp)
+
+    If empresaSAT = "" Then Exit Function
+    If Not RutaSincronizacionValida() Then Exit Function
+
+    On Error GoTo ErrorSIA
+
+    sincronizando = True
+
+    'Conservar estructuras globales
+    LSet personalAnterior = personal
+    LSet otrosAnteriores = Otros_Rgtros
+    LSet cfdiAnterior = Empleado_1
+
+    Screen.MousePointer = vbHourglass
+
+    If Not Form1.ConectarBaseDatos() Then
+        Err.Raise vbObjectError + 820, , "No fue posible conectar con SIA."
+    End If
+
+    'Importar personal y datos complementarios
+    ImportarPersonalDesdeSQL empresaSAT, nuevos, completados, omitidos
+    SincronizarPersonalSIA = True
+    mensaje = "Sincronizacion completada." & vbCrLf & vbCrLf & "Empleados nuevos: " & CStr(nuevos) & vbCrLf & "Registros completados: " & CStr(completados) & vbCrLf & "Registros omitidos: " & CStr(omitidos)
+    GoTo Salida
+
+ErrorSIA:
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+
+    LSet personal = personalAnterior
+    LSet Otros_Rgtros = otrosAnteriores
+    LSet Empleado_1 = cfdiAnterior
+
+    Screen.MousePointer = vbDefault
+
+    sincronizando = False
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        MsgBox "No fue posible completar la sincronizacion." & vbCrLf & descripcionError, vbExclamation, "SIA"
+    ElseIf SincronizarPersonalSIA Then
+        MsgBox mensaje, vbInformation, "SIA"
+    End If
+End Function
+Public Function RegistroCoincideSIA(ByVal id As Long, ByVal RFC As String, ByVal curp As String) As Boolean
+    Dim fp As Integer
+    Dim fo As Integer
+
+    Dim p As per
+    Dim o As OtrasCh
+
+    On Error GoTo Salida
+
+    RegistroCoincideSIA = False
+
+    If id < 1 Then Exit Function
+
+    fp = AbrirLecturaLocal("personal.dno", Len(p))
+
+    If fp = 0 Then GoTo Salida
+    If id > LOF(fp) \ Len(p) Then GoTo Salida
+
+    Get #fp, id, p
+    fo = AbrirLecturaLocal("PerOtre.dno", Len(o))
+
+    If fo > 0 Then
+        If id <= LOF(fo) \ Len(o) Then
+            Get #fo, id, o
+        End If
+    End If
+
+    RegistroCoincideSIA = IdentidadPersonalCoincide(p.RFC, o.curp, RFC, curp)
+
+Salida:
+    On Error Resume Next
+
+    If fp > 0 Then Close #fp
+    If fo > 0 Then Close #fo
+
+End Function
+
+Public Function RutaSincronizacionValida() As Boolean
+
+    Dim fso As Object
+    Dim rutaActual As String
+    Dim rutaSeleccionada As String
+    Dim datosEmpresa As empre
+    Dim canal As Integer
+    Dim registros As Long
+
+    On Error GoTo Salida
+
+    RutaSincronizacionValida = False
+
+    If EmpresaSIA(emp) = "" Then Exit Function
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    rutaActual = fso.GetAbsolutePathName(CurDir$)
+    rutaSeleccionada = fso.GetAbsolutePathName(Form1.Dir1.Path)
+
+    If StrComp(rutaActual, rutaSeleccionada, vbTextCompare) <> 0 Then
+        Exit Function
+    End If
+
+    canal = AbrirLecturaLocal("empresa.dno", Len(datosEmpresa))
+
+    If canal = 0 Then Exit Function
+
+    registros = LOF(canal) \ Len(datosEmpresa)
+
+    If registros = 0 Then GoTo Salida
+
+    Get #canal, registros, datosEmpresa
+
+    If StrComp(Trim$(Replace(datosEmpresa.name, vbNullChar, "")), Trim$(Replace(emp, vbNullChar, "")), vbTextCompare) <> 0 Then GoTo Salida
+    If EmpresaSIA(datosEmpresa.name) <> EmpresaSIA(emp) Then
+        GoTo Salida
+    End If
+
+    RutaSincronizacionValida = True
+
+Salida:
+
+    On Error Resume Next
+
+    If canal > 0 Then Close #canal
 
 End Function

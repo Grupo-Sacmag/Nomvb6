@@ -945,7 +945,7 @@ sale8:
 End Sub
 
 Private Sub RegistrarInicioNomina()
-    Dim datos As ControlFechaNomina
+    Dim Datos As ControlFechaNomina
     Dim fso As Object
     Dim detalleError As String
 
@@ -953,17 +953,17 @@ Private Sub RegistrarInicioNomina()
 
     mRutaNominaActiva = fso.BuildPath(Form1.Dir1.Path, Trim$(Arch$))
 
-    datos.Tipo = N_ormal
-    datos.Anio = empresa.ao
-    datos.Mes = meselegido
-    datos.DiaPago = dia_pago
-    datos.Quincena = QUIN
-    datos.FechaPago = CStr(MiFecha)
-    datos.CalculoAnual = cal_anual
-    datos.ExentoInicial = exento
-    datos.titulo = Label7.Caption
+    Datos.Tipo = N_ormal
+    Datos.Anio = empresa.ao
+    Datos.Mes = meselegido
+    Datos.DiaPago = dia_pago
+    Datos.Quincena = QUIN
+    Datos.FechaPago = CStr(MiFecha)
+    Datos.CalculoAnual = cal_anual
+    Datos.ExentoInicial = exento
+    Datos.titulo = Label7.Caption
 
-    If Not RegistrarNuevaNomina(mRutaNominaActiva, datos, detalleError) Then
+    If Not RegistrarNuevaNomina(mRutaNominaActiva, Datos, detalleError) Then
         mRutaNominaActiva = ""
         Err.Raise vbObjectError + 701, "Control de nomina", "No fue posible registrar la creacion de la nomina." & vbCrLf & detalleError
     End If
@@ -991,14 +991,34 @@ End Function
 
 Private Sub FijarDatosCaptura()
 
+    'Bloquear tipo de nomina
     Frame1.Enabled = False
+
+    Option1.Enabled = False
+    Option2.Enabled = False
+
+    'Bloquear quincena
     Frame2.Enabled = False
 
-    Text1.Locked = True
-    Combo1.Locked = True
+    Option3.Enabled = False
+    Option4.Enabled = False
 
+    'Bloquear mes
+    Combo1.Locked = True
+    Combo1.Enabled = False
+
+    'Bloquear nombre de nomina especial
+    Text1.Locked = True
+    Text1.Enabled = False
+
+    'Bloquear exento inicial
+    Text3.Locked = True
+    Text3.Enabled = False
+
+    'Impedir iniciar otra captura
     nomcap_ini(1).Enabled = False
     capturaGeneral.Enabled = False
+
 End Sub
 
 Private Sub nomcap_ini_Click(Index As Integer)
@@ -1011,13 +1031,15 @@ Private Sub IniciarCapturaControlada(ByVal capturaCompleta As Boolean, Optional 
     Dim rutaCompleta As String
     Dim fso As Object
 
-    On Error GoTo ErrorCaptura
+On Error GoTo ErrorCaptura
 
+    'Impedir cambiar la nomina activa
+    If mRutaNominaActiva <> "" Then Exit Sub
     If archiva_o <> 0 Then
         MsgBox "Archive o cierre la captura actual.", vbInformation
         Exit Sub
     End If
-
+    
     Set fso = CreateObject("Scripting.FileSystemObject")
     
     If Option1.Value Then
@@ -1041,8 +1063,20 @@ Private Sub IniciarCapturaControlada(ByVal capturaCompleta As Boolean, Optional 
         Exit Sub
     End If
 
+        'Evitar nombres reservados en nominas especiales
+    If N_ormal = 1 Then
+        If EsNombreNominaNormal(nombreArchivo) Then
+            MsgBox "El nombre corresponde a una nomina normal.", vbInformation, "Captura de Nomina"
+            Exit Sub
+        End If
+    Else
+        If Not EsNombreNominaNormal(nombreArchivo) Then
+            MsgBox "Seleccione un periodo de nomina valido.", vbInformation, "Captura de Nomina"
+            Exit Sub
+        End If
+    End If
     mRutaNominaActiva = ""
-    
+
     If capturaCompleta Then
         generarNominaGeneral
     Else
@@ -1748,7 +1782,7 @@ Dim oConn As New ADODB.Connection
 ErrHandler:
 End Sub
 
-Private Sub Llenar_FlexGrid(cn As Connection, Rs As Recordset)
+Private Sub Llenar_FlexGrid(cn As Connection, rs As Recordset)
   
 On Error GoTo ErrSub
   
@@ -1756,11 +1790,11 @@ On Error GoTo ErrSub
     ' Deshabilita el repintado del Flexgrid
     ConNom1.Redraw = False
     ' Mueve el recordset al primer registro
-    Rs.MoveFirst
+    rs.MoveFirst
     ' Agrega las filas necesarias en el FlexGRid
-    ConNom1.Rows = Rs.RecordCount + 1
+    ConNom1.Rows = rs.RecordCount + 1
     ' Agrega las columnas necesarias
-    ConNom1.Cols = Rs.Fields.Count
+    ConNom1.Cols = rs.Fields.Count
       
     Dim c As Integer
     ' Selecciona
@@ -1773,15 +1807,15 @@ On Error GoTo ErrSub
     'Devuelve o establece el contenido de las celdas en _
      una región de FlexGrid seleccionada. No está disponible en tiempo de diseño. _
      ( Esta linea de código es la que carga los registros )
-    ConNom1.Clip = Rs.GetString(adClipString, -1, Chr(9), Chr(13), vbNullString)
+    ConNom1.Clip = rs.GetString(adClipString, -1, Chr(9), Chr(13), vbNullString)
     ConNom1.Row = 1
       
     ' habilita nuevamente el Redraw en el control
     ConNom1.Redraw = True
       
     ' Cierra y elimina las referencias ( recordset y la conexión )
-    Rs.Close
-    Set Rs = Nothing
+    rs.Close
+    Set rs = Nothing
     cn.Close
     Set cn = Nothing
   
@@ -3641,7 +3675,7 @@ For f = 1 To limite
     ConNom1.SetFocus
 
     If datosControl.Tipo = 0 Then
-        plazo = "10 dias naturales."
+        plazo = "15 dias naturales."
     Else
         plazo = "1 año calendario."
     End If
@@ -3830,6 +3864,7 @@ End Sub
 
 Private Sub Combo1_Change()
     If mRestaurandoNomina Then Exit Sub
+    If mRutaNominaActiva <> "" Then Exit Sub
 
     meselegido = Combo1.ListIndex + 1
     
@@ -4378,6 +4413,7 @@ End Sub
 
 Private Sub Option1_GotFocus()
     If mRestaurandoNomina Then Exit Sub
+    If mRutaNominaActiva <> "" Then Exit Sub
     If Option1 = True Then
         N_ormal = 0
         Option3.SetFocus
@@ -4386,12 +4422,15 @@ End Sub
 
 Private Sub Option1_Click()
     If mRestaurandoNomina Then Exit Sub
+    If mRutaNominaActiva <> "" Then Exit Sub
     Combo1.Locked = False
     Combo1.Visible = True
 End Sub
 
 Private Sub Option2_Click()
     If mRestaurandoNomina Then Exit Sub
+    If mRutaNominaActiva <> "" Then Exit Sub
+    
 On Error GoTo errorManejador
     If Option2 = True Then
         Option3 = False
@@ -4415,8 +4454,9 @@ End Sub
 
 Private Sub Option3_Click()
     If mRestaurandoNomina Then Exit Sub
-     If meselegido = 0 Then meselegido = 1
-     If Option3 = True Then
+    If mRutaNominaActiva <> "" Then Exit Sub
+    If meselegido = 0 Then meselegido = 1
+    If Option3 = True Then
           Label7.Caption = "Nomina de la 1a.quincena " + Combo1.Text + Str$(empresa.ao)
           dia_pago = 15 - 1
           Combo1.Visible = True
@@ -4427,6 +4467,7 @@ End Sub
 
 Private Sub Option4_Click()
     If mRestaurandoNomina Then Exit Sub
+    If mRutaNominaActiva <> "" Then Exit Sub
      If meselegido = 0 Then meselegido = 1
      If Option4 = True Then
         Label7.Caption = "Nomina de la 2a.quincena " + Combo1.Text + Str$(empresa.ao)
@@ -4446,7 +4487,11 @@ Private Sub Option4_Click()
 End Sub
 
 Private Sub Text1_KeyPress(KeyAscii As Integer)
-  If KeyAscii = 13 Then
+    If mRutaNominaActiva <> "" Then
+        KeyAscii = 0
+        Exit Sub
+    End If
+    If KeyAscii = 13 Then
       Text1.Text = UCase(Text1.Text)
       If Len(Text1.Text) > 1 Then
           Label7.Caption = Text1.Text + " " + Str$(empresa.ao)
@@ -4583,6 +4628,10 @@ Private Sub Text2_LostFocus()
 End Sub
 
 Private Sub Text3_KeyPress(KeyAscii As Integer)
+    If mRutaNominaActiva <> "" Then
+        KeyAscii = 0
+        Exit Sub
+    End If
    If KeyAscii = 13 Then
       exento = Val(Text3.Text)
       Text3.FontBold = True

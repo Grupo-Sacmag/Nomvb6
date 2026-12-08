@@ -109,36 +109,86 @@ PCpCfdi.Clear: PCpCfdi.Rows = 200: PCpCfdi.Cols = 9: PCpCfdi.FixedCols = 0
 End Sub
 
 Private Sub ArCfAbr_Click()
-   Dim EmpNum As Long, nombre As String, Cadena1
-   PCpCfdi.Rows = 1
-    Close 1, 2
-    
-    Open "Personal.dno" For Random As 2 Len = Len(personal)
-    cm = LOF(2) / Len(personal)
-    Open "Perscfdi.dno" For Random As 1 Len = Len(Empleado_1)
-    
-    For i = 1 To cm: Get 2, i, personal: Get 1, i, Empleado_1
-    
-    If IsNumeric(Empleado_1.Cpostal) Then
-           nombre = (Trim(personal.nom) + " " + Trim(personal.ape1) + " " + Trim(personal.ape2))
-           Cadena1 = Format(i, "####0") & Chr(9) & nombre & Chr(9) & Empleado_1.Direccion _
-                     & Chr(9) & Empleado_1.Colonia & Chr(9) & Empleado_1.Ciudad _
-                     & Chr(9) & Empleado_1.Estado & Chr(9) & Empleado_1.Delegacion _
-                     & Chr(9) & Empleado_1.Cpostal & Chr(9) & Empleado_1.correo
-          PCpCfdi.AddItem Cadena1
-    End If
-   Next i
-End Sub
 
+    Dim fp As Integer
+    Dim fc As Integer
+
+    Dim registro As Long
+    Dim totalPersonal As Long
+    Dim totalCFDI As Long
+
+    Dim p As per
+    Dim c As EMP_1
+    Dim cfdiVacio As EMP_1
+
+    Dim nombre As String
+    Dim descripcionError As String
+
+    On Error GoTo ErrorCarga
+
+    PCpCfdi.Redraw = False
+
+    PCpCfdi.FixedRows = 0
+    PCpCfdi.Rows = 1
+
+    fp = AbrirLecturaLocal("personal.dno", Len(p))
+    fc = AbrirLecturaLocal("Perscfdi.dno", Len(c))
+
+    If fp = 0 Then GoTo Salida
+
+    totalPersonal = LOF(fp) \ Len(p)
+    totalCFDI = 0
+
+    If fc > 0 Then
+        totalCFDI = LOF(fc) \ Len(c)
+    End If
+
+    For registro = 1 To totalPersonal
+        Get #fp, registro, p
+        nombre = Trim$(TextoLocal(p.nom) & " " & TextoLocal(p.ape1) & " " & TextoLocal(p.ape2))
+
+        'Omitir posiciones vacias
+        If nombre <> "" Then
+            LSet c = cfdiVacio
+            If fc > 0 Then
+                If registro <= totalCFDI Then
+                    Get #fc, registro, c
+                End If
+            End If
+            PCpCfdi.AddItem Format$(registro, "####0") & vbTab & nombre & vbTab & TextoLocal(c.Direccion) & vbTab & TextoLocal(c.Colonia) & vbTab & TextoLocal(c.Ciudad) & vbTab & TextoLocal(c.Estado) & _
+                vbTab & TextoLocal(c.Delegacion) & vbTab & TextoLocal(c.Cpostal) & vbTab & TextoLocal(c.correo)
+        End If
+    Next registro
+    GoTo Salida
+
+ErrorCarga:
+    descripcionError = Err.Description
+Salida:
+    On Error Resume Next
+    If fp > 0 Then Close #fp
+    If fc > 0 Then Close #fc
+    If PCpCfdi.Rows > 1 Then
+        PCpCfdi.FixedRows = 1
+    End If
+    PCpCfdi.Redraw = True
+    On Error GoTo 0
+    If descripcionError <> "" Then
+        MsgBox descripcionError, vbExclamation, "Datos complementarios"
+    End If
+End Sub
 Private Sub ArCfGuarda_Click()
 Dim EmpNum As Long
+Dim totalPersonal As Long
+
+totalPersonal = CantidadRegistrosLocal("personal.dno", Len(personal))
+
     Close 1
     Open "Perscfdi.dno" For Random As 1 Len = Len(Empleado_1)
     cm = LOF(1) / Len(Empleado_1)
     For renglon = 1 To PCpCfdi.Rows - 1
     
-    If IsNumeric(PCpCfdi.TextMatrix(renglon, 0)) Then
-                EmpNum = PCpCfdi.TextMatrix(renglon, 0)
+    If IdRegistroValido(PCpCfdi.TextMatrix(renglon, 0), EmpNum) Then
+    If EmpNum <= totalPersonal Then
                 Empleado_1.Direccion = PCpCfdi.TextMatrix(renglon, 2)
                 Empleado_1.Colonia = PCpCfdi.TextMatrix(renglon, 3)
                 Empleado_1.Ciudad = PCpCfdi.TextMatrix(renglon, 4)
@@ -147,86 +197,28 @@ Dim EmpNum As Long
                 Empleado_1.Cpostal = PCpCfdi.TextMatrix(renglon, 7)
                 Empleado_1.correo = PCpCfdi.TextMatrix(renglon, 8)
                 Put 1, EmpNum, Empleado_1
-                
+        End If
     End If
-    Next renglon
+Next renglon
     Close 1
-    
+
 End Sub
 
 Private Sub ArCfSale_Click()
    Close
    Unload PeCfdi
 End Sub
+
 Private Sub DB_Click()
+    If EsEmpresaLocal(emp) Then Exit Sub
+    Me.Caption = "Sincronizando datos con SIA..."
+    Me.Refresh
 
-    If EsEmpresaLocal(emp) Then
-        MsgBox "Esta empresa trabaja de forma local, no hay sincronización con el SAT remoto.", vbInformation
-        Exit Sub
+    If SincronizarPersonalSIA(True) Then
+        ArCfAbr_Click
     End If
-
-    On Error GoTo ErrHandler
-    On Error GoTo ErrHandler
-
-    Dim oRS As ADODB.Recordset
-    Dim con As ADODB.Connection
-    Dim sSQL As String
-    Dim abrEmpresa As String
-    Dim i As Integer, j As Integer
-    Dim strconnect As String
-
-    Set oRS = New ADODB.Recordset
-    Set con = New ADODB.Connection
-
-    ' Conexión a SQL Server
-    strconnect = "Provider=SQLOLEDB;Data Source=SQL6012.site4now.net;Initial Catalog=db_a4091b_sacmag"
-    con.Open strconnect, "db_a4091b_sacmag_admin", "Sacmag2020"
-
-    ' Asegurarse de que emp tenga valor
-    If IsNull(emp) Or Trim(emp) = "" Then
-        MsgBox "No se especificó la empresa.", vbExclamation, "Aviso"
-        GoTo CleanUp
-    End If
-
-    ' Construir llamada al procedimiento almacenado
-    sSQL = "EXEC sp_ObtenerDatosSatPorEmpresa '" & Replace(Trim(emp), "'", "''") & "'"
-
-    ' Ejecutar el procedimiento
-    oRS.Open sSQL, con, adOpenStatic, adLockReadOnly
-
-    ' Verificar si hay datos
-    If oRS.EOF Then
-        MsgBox "No se encontraron datos.", vbInformation, "Consulta"
-        GoTo CleanUp
-    End If
-
-    ' Configurar grid
-    PCpCfdi.Rows = 1
-    PCpCfdi.Cols = oRS.Fields.Count
-
-    ' Llenar el MSFlexGrid
-    i = 1
-    Do While Not oRS.EOF
-        PCpCfdi.Rows = PCpCfdi.Rows + 1
-        For j = 0 To oRS.Fields.Count - 1
-            PCpCfdi.TextMatrix(i, j) = oRS.Fields(j).Value & ""
-        Next j
-        oRS.MoveNext
-        i = i + 1
-    Loop
-
-CleanUp:
-    If Not oRS Is Nothing Then If oRS.State = 1 Then oRS.Close
-    If Not con Is Nothing Then If con.State = 1 Then con.Close
-    Set oRS = Nothing
-    Set con = Nothing
-    Exit Sub
-
-ErrHandler:
-    MsgBox "Error " & Err.Number & ": " & Err.Description, vbCritical, "Error"
-    Resume CleanUp
+    Me.Caption = "Datos complementarios de Personal - " & EmpresaSIA(emp)
 End Sub
-
 
 Private Sub EdCfCopia_Click()
  Dim Temporal1
@@ -320,100 +312,16 @@ Private Sub EdCfSelT_Click()
 End Sub
 
 Private Sub Form_Load()
-    Dim oRS As New ADODB.Recordset
-    Dim sSQL
-    Dim abrEmpresa
     Col_Def
-    On Error GoTo Error
+    DB.Visible = Not EsEmpresaLocal(emp)
 
     If EsEmpresaLocal(emp) Then
-        PeCfdi.Caption = "Datos complementarios de Personal" & " - " & "Modo local (sin conexión remota)"
-        Exit Sub
+        Me.Caption = "Datos complementarios de Personal - Modo local"
+    Else
+        Me.Caption = "Datos complementarios de Personal - " & EmpresaSIA(emp)
     End If
-
-    abrEmpresa = Left(Trim(emp), 4)
-
-    If (UCase(abrEmpresa) = "SACM") Then
-        abrEmpresa = "SACMAG"
-    End If
-    If (UCase(abrEmpresa) = "SUPT") Then
-        abrEmpresa = "SUPTER"
-    End If
-    If (UCase(abrEmpresa) = "COOR") Then
-        abrEmpresa = "CORDINA"
-    End If
-    If (UCase(abrEmpresa) = "EPES") Then
-        abrEmpresa = "EPESA"
-    End If
-    If (UCase(abrEmpresa) = "SUPE") Then
-        abrEmpresa = "SUPERVISA"
-    End If
-
-    sSQL = "SELECT idNomina, nombre, apellidoP, apellidoM, nombreDeVialidad, nombreColonia, nombreLocalidad, entidadFederativa, nombreMunicipio, cp , correoElectronico " & _
-             "FROM datosSat where empresa = '" & abrEmpresa & "'"
-
-    Set oRS = New ADODB.Recordset
-    oRS.CursorLocation = adUseClient
-    oRS.Open sSQL, con, adOpenStatic, adLockBatchOptimistic, adCmdText
-
-    oRS.MoveFirst
-
-    dat.Rows = oRS.RecordCount + 1
-    dat.Cols = oRS.Fields.Count
-    dat.Row = 0: dat.Col = 0
-    dat.Col = 0: dat.CellAlignment = 4: dat.ColWidth(0) = 2800: dat.Text = "ID NÓMINA"
-    dat.Col = 1: dat.CellAlignment = 4: dat.ColWidth(1) = 2800: dat.Text = "NOMBRE"
-    dat.Col = 2: dat.CellAlignment = 4: dat.ColWidth(2) = 2800: dat.Text = "APELLIDO P"
-    dat.Col = 3: dat.CellAlignment = 4: dat.ColWidth(3) = 2800: dat.Text = "APELLIDO M"
-    dat.Col = 4: dat.CellAlignment = 4: dat.ColWidth(4) = 2800: dat.Text = "DIRECCIÓN"
-    dat.Col = 5: dat.CellAlignment = 4: dat.ColWidth(5) = 2800: dat.Text = "COLONIA"
-    dat.Col = 6: dat.CellAlignment = 4: dat.ColWidth(6) = 2800: dat.Text = "CIUDAD"
-    dat.Col = 7: dat.CellAlignment = 4: dat.ColWidth(7) = 2800: dat.Text = "ESTADO"
-    dat.Col = 8: dat.CellAlignment = 4: dat.ColWidth(8) = 2800: dat.Text = "DELEGACIÓN"
-    dat.Col = 9: dat.CellAlignment = 4: dat.ColWidth(9) = 2800: dat.Text = "CÓDIGO POSTAL"
-    dat.Col = 10: dat.CellAlignment = 4: dat.ColWidth(10) = 2800: dat.Text = "CORREO"
-    vardatarows = oRS.GetRows()
-
-    For i = 1 To dat.Rows - 1
-        For h = 0 To dat.Cols - 1
-            If (IsNull(vardatarows(h, i - 1))) Then
-                dat.TextMatrix(i, h) = "N/A"
-            Else
-                dat.TextMatrix(i, h) = Trim(vardatarows(h, i - 1))
-            End If
-        Next h
-    Next i
-    oRS.MarshalOptions = adMarshalModifiedOnly
-
-    Set oRS.ActiveConnection = Nothing
-    oRS.Close
-    Set oRS = Nothing
-    Close 1, 2
-    Open "personal.dno" For Random As 2 Len = Len(personal)
-    Dm = LOF(2) / Len(personal)
-    Open "Perscfdi.dno" For Random As 1 Len = Len(Empleado_1)
-
-    For i = 1 To dat.Rows - 1
-        idNomina = dat.TextMatrix(i, 0)
-        Get 1, CInt(idNomina), Empleado_1
-        Empleado_1.Direccion = UCase(Trim(dat.TextMatrix(i, 4)))
-        Empleado_1.Colonia = UCase(Trim(dat.TextMatrix(i, 5)))
-        Empleado_1.Ciudad = UCase(Trim(dat.TextMatrix(i, 6)))
-        Empleado_1.Estado = UCase(Trim(dat.TextMatrix(i, 7)))
-        Empleado_1.Delegacion = UCase(Trim(dat.TextMatrix(i, 8)))
-        Empleado_1.Cpostal = UCase(Trim(dat.TextMatrix(i, 9)))
-        Empleado_1.correo = UCase(Trim(dat.TextMatrix(i, 10)))
-        Put 1, idNomina, Empleado_1
-    Next i
-
-    PeCfdi.Caption = "Datos complementarios de Personal" & " - " & "Estas conectado"
-
-    Close 1, 2
-    Exit Sub
-Error:
-    MsgBox ("Ocurrió un error:" + Err.Description)
+    ArCfAbr_Click
 End Sub
-
 
 Private Sub Form_Resize()
 

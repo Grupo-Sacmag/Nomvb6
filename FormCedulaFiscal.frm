@@ -637,134 +637,118 @@ Private Sub limpiarCampos()
     Text34.Text = Empty
 End Sub
 Private Sub insertarEmpleado()
-    Dim oRS As New ADODB.Recordset
-    Dim sSQL As String
-
-    ' Construir la consulta SQL con los valores de los controles de texto
-    sSQL = "insert into datosSat values (" & Text1.Text & ",'" & Text2.Text & "','" & _
-    Text3.Text & "','" & Text4.Text & "','" & _
-    Text5.Text & "','" & Text6.Text & "','" & _
-    Text7.Text & "','" & Text8.Text & "','" & _
-    Text9.Text & "','" & Text10.Text & "','" & _
-    Text11.Text & "','" & Text12.Text & "','" & _
-    Text13.Text & "','" & Text14.Text & "','" & _
-    Text15.Text & "','" & Text16.Text & "','" & _
-    Text17.Text & "','" & Text18.Text & "','" & _
-    Text19.Text & "','" & Text20.Text & "','" & _
-    Text21.Text & "','" & Text22.Text & "','" & _
-    Text23.Text & "','" & Text24.Text & "','" & _
-    Text25.Text & "','" & Text26.Text & "','" & _
-    Text27.Text & "','" & Text28.Text & "','" & _
-    Text29.Text & "', null , null , null , null , null )"
-
-    
-    ' Abre el recordset y ejecuta la consulta SQL
-    oRS.CursorLocation = adUseClient
-    oRS.Open sSQL, con, adOpenStatic, adLockBatchOptimistic, adCmdText
-
-
-    ' Disconnect the Recordset.
-    Set oRS.ActiveConnection = Nothing
-
-    ' Cierra el Recordset
-    Set oRS = Nothing
-    
-    MsgBox "Se añadio con éxito"
-    
-    limpiarCampos
-
+    'SIA solamente consulta
 End Sub
-
-
 
 Private Sub consultarCIF()
-On Error GoTo manejador
 
-Dim id As Integer
-Dim abrEmpresa As String
+    Dim id As Long
+    Dim nombreBD As String
+    Dim sSQL As String
 
-    id = Text1.Text
-    
-    abrEmpresa = Left(Trim(emp), 4)
-  
-    Select Case UCase(abrEmpresa)
-        Case "SACM"
-            abrEmpresa = "SACMAG"
-        Case "COOR"
-            abrEmpresa = "CORDINA"
-        Case "EPES"
-            abrEmpresa = "EPESA"
-        Case "SUPE"
-            abrEmpresa = "SUPERVISA"
-        Case "CONS"
-            abrEmpresa = "CONSULTE"
-        Case "SUPT"
-            abrEmpresa = "SUPTER"
-        ' Agregar más casos según sea necesario
-    End Select
-    
-    Text29.Text = abrEmpresa
+    Dim oRS As ADODB.Recordset
 
-    sSQL = "SELECT * FROM datosSat WHERE idNomina = '" & id & "' AND empresa = '" & abrEmpresa & "'"
-            
-    Set oRS = New ADODB.Recordset
-    oRS.CursorLocation = adUseClient
-    oRS.Open sSQL, con, adOpenStatic, adLockBatchOptimistic, adCmdText
-                
-    oRS.MarshalOptions = adMarshalModifiedOnly
-    
-    If Not oRS.EOF Then
-        ' Mostrar cada campo en textboxes diferentes (sustituye con los nombres reales de tus campos)
-        Text2.Text = oRS.Fields("rfc").Value
-        Text3.Text = oRS.Fields("curp").Value
-        Text4.Text = oRS.Fields("nombre").Value
-        Text5.Text = oRS.Fields("apellidoP").Value
-        Text6.Text = oRS.Fields("apellidoM").Value
-        Text7.Text = oRS.Fields("fInicioOper").Value
-        Text8.Text = oRS.Fields("estatusPadron").Value
-        Text9.Text = oRS.Fields("fechaUltCamEstado").Value
-        Text10.Text = oRS.Fields("nombreComercial").Value
-        Text11.Text = oRS.Fields("cp").Value
-        Text12.Text = oRS.Fields("tipoVialidad").Value
-        Text13.Text = oRS.Fields("nombreDeVialidad").Value
-        Text14.Text = oRS.Fields("numeroExterior").Value
-        Text15.Text = oRS.Fields("numeroInterior").Value
-        Text16.Text = oRS.Fields("nombreColonia").Value
-        Text17.Text = oRS.Fields("nombreLocalidad").Value
-        Text18.Text = oRS.Fields("nombreMunicipio").Value
-        Text19.Text = oRS.Fields("entidadFederativa").Value
-        Text20.Text = oRS.Fields("entreCalle").Value
-        Text21.Text = oRS.Fields("yCalle").Value
-        Text22.Text = oRS.Fields("correoElectronico").Value
-        Text23.Text = oRS.Fields("ladaTel").Value
-        Text24.Text = oRS.Fields("numeroTel").Value
-        Text25.Text = oRS.Fields("estadoDomicilio").Value
-        Text26.Text = oRS.Fields("estadoContDomicilio").Value
-        Text27.Text = oRS.Fields("actividadEconomica").Value
-        Text28.Text = oRS.Fields("regimen").Value
-        Text29.Text = oRS.Fields("empresa").Value
-    Else
-        MsgBox "No se encontraron registros con ese ID"
+    Dim campos As Variant
+    Dim i As Long
+
+    Dim descripcionError As String
+
+    On Error GoTo ErrorConsulta
+
+    nombreBD = EmpresaSIA(emp)
+
+    If nombreBD = "" Then Exit Sub
+    If Not IdRegistroValido(Text1.Text, id) Then Exit Sub
+    If Not Form1.ConectarBaseDatos() Then
+        MsgBox "No fue posible conectar con SIA.", vbExclamation, "Cedula fiscal"
+        Exit Sub
     End If
-    
-    ' Disconnect the Recordset.
-    Set oRS.ActiveConnection = Nothing
-    oRS.Close
-    Set oRS = Nothing
-    
-Exit Sub
+    sSQL = "SELECT * FROM datosSat " & "WHERE idNomina = " & CStr(id) & " AND empresa = '" & Replace(nombreBD, "'", "''") & "'"
+    Set oRS = New ADODB.Recordset
 
-manejador:
-    Resume Next
-    
+    oRS.Open sSQL, con, adOpenStatic, adLockReadOnly
+
+    If oRS.EOF Then
+        MsgBox "No se encontraron registros con ese ID.", vbInformation
+        GoTo Salida
+    End If
+
+    oRS.MoveNext
+
+    If Not oRS.EOF Then
+        MsgBox "Existe mas de un registro con ese ID.", vbExclamation
+        GoTo Salida
+    End If
+
+    oRS.MoveFirst
+
+    If Not RegistroCoincideSIA(id, ValorSIA(oRS.Fields("rfc").Value), ValorSIA(oRS.Fields("curp").Value)) Then
+        MsgBox "El registro del SIA no coincide con el empleado local.", vbExclamation
+        GoTo Salida
+    End If
+
+    campos = Split("rfc|curp|nombre|apellidoP|apellidoM|fInicioOper|estatusPadron|fechaUltCamEstado|nombreComercial|cp|tipoVialidad|nombreDeVialidad|numeroExterior|numeroInterior|nombreColonia|" & _
+        "nombreLocalidad|nombreMunicipio|entidadFederativa|entreCalle|yCalle|correoElectronico|ladaTel|numeroTel|estadoDomicilio|estadoContDomicilio|actividadEconomica|regimen|empresa", "|")
+
+    For i = LBound(campos) To UBound(campos)
+        Me.Controls("Text" & CStr(i + 2)).Text = ValorSIA(oRS.Fields(campos(i)).Value)
+    Next i
+
+Salida:
+    On Error Resume Next
+
+    If Not oRS Is Nothing Then
+        If oRS.State <> 0 Then oRS.Close
+    End If
+
+    Set oRS = Nothing
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        limpiarCampos
+        MsgBox descripcionError, vbExclamation, "Cedula fiscal"
+    End If
+    Exit Sub
+
+ErrorConsulta:
+    descripcionError = Err.Description
+    Resume Salida
 
 End Sub
 
-
-
 Private Sub Form_Load()
-    Text1.Text = Form2.Text16.Text
-    Text1_KeyPress 13
+
+    Dim i As Long
+    Dim ventana As Form
+
+    Command1.Visible = False
+    Command1.Enabled = False
+
+    Command3.Visible = False
+    Command3.Enabled = False
+
+    For i = 2 To 29
+        Me.Controls("Text" & CStr(i)).Locked = True
+    Next i
+
+    Text34.Locked = True
+
+    If EsEmpresaLocal(emp) Then
+        Text1.Locked = True
+        Exit Sub
+    End If
+
+    For Each ventana In Forms
+        If ventana.name = "Form2" Then
+            Text1.Text = Form2.Text16.Text
+            Exit For
+        End If
+    Next ventana
+
+    If Text1.Text <> "" Then
+        Text1_KeyPress 13
+    End If
 End Sub
 
 Private Sub Text1_KeyPress(KeyAscii As Integer)
@@ -781,36 +765,5 @@ Private Sub Command3_Click()
 End Sub
 
 Private Sub actualizarEmpleado()
-    Dim idNomina As String
-    Dim oRS As New ADODB.Recordset
-    Dim sSQL As String
-    
-    idNomina = Text1.Text
-    
-    ' Construye la consulta SQL con todas las actualizaciones
-    sSQL = "UPDATE datosSat SET " & _
-           "rfc = '" & Text2.Text & "', " & "curp = '" & Text3.Text & "', " & "nombre = '" & Text4.Text & "', " & "apellidoP = '" & Text5.Text & "', " & "apellidoM = '" & Text6.Text & "', " & _
-           "fInicioOper = '" & Text7.Text & "', " & "estatusPadron = '" & Text8.Text & "', " & "fechaUltCamEstado = '" & Text9.Text & "', " & "nombreComercial = '" & Text10.Text & "', " & "cp = '" & Text11.Text & "', " & _
-           "tipoVialidad = '" & Text12.Text & "', " & "nombreDeVialidad = '" & Text13.Text & "', " & "numeroExterior = '" & Text14.Text & "', " & "numeroInterior = '" & Text15.Text & "', " & "nombreColonia = '" & Text16.Text & "', " & _
-           "nombreLocalidad = '" & Text17.Text & "', " & "nombreMunicipio = '" & Text18.Text & "', " & "entidadFederativa = '" & Text19.Text & "', " & "entreCalle = '" & Text20.Text & "', " & "yCalle = '" & Text21.Text & "', " & _
-           "correoElectronico = '" & Text22.Text & "', " & "ladaTel = '" & Text23.Text & "', " & "numeroTel = '" & Text24.Text & "', " & "estadoDomicilio = '" & Text25.Text & "', " & "estadoContDomicilio = '" & Text26.Text & "', " & _
-           "actividadEconomica = '" & Text27.Text & "', " & "regimen = '" & Text28.Text & "', " & "empresa = '" & Text29.Text & "' " & "WHERE idNomina = '" & idNomina & "'"
-    
-    ' Abre el recordset y ejecuta la consulta SQL
-    oRS.CursorLocation = adUseClient
-    oRS.Open sSQL, con, adOpenStatic, adLockBatchOptimistic, adCmdText
-
-
-    ' Disconnect the Recordset.
-    Set oRS.ActiveConnection = Nothing
-
-    ' Cierra el Recordset
-    Set oRS = Nothing
-    
-    MsgBox "Los campos han sido actualizados!!!"
-    
-    limpiarCampos
-    
+    'SIA solamente consulta
 End Sub
-
-' comentario
