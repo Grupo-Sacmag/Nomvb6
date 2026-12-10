@@ -855,6 +855,7 @@ Public subsidioParaElEmpleo As Currency
 
 Private mRutaNominaActiva As String
 Private mRestaurandoNomina As Boolean
+Private mRegistrosOmitidos As Object
 
 Private Sub Borrarblancos_Click(Index As Integer)
     Dim i As Integer
@@ -1192,7 +1193,6 @@ SALE_LEER:
    Close 9
 End Sub
 
-
 Private Sub CapArch_Click(Index As Integer)
     Dim Impte_Tr As Currency, Siguiente As Integer
     
@@ -1211,7 +1211,7 @@ Private Sub CapArch_Click(Index As Integer)
     
         Get #2, rgtro, personal
         Get #8, rgtro, maestro
-        Get #12, rgtro, Clbnx
+        LeerCuentaBanamex rgtro
     
         If Val(Clbnx.Q1) > 1 Then
         If IsNumeric(ConNom1.TextMatrix(r1, 20)) Then
@@ -1282,7 +1282,7 @@ Private Sub CapArch_Click(Index As Integer)
         rgtro = ConNom1.TextMatrix(li, 0)
         Get #2, rgtro, personal
         Get #8, rgtro, maestro
-        Get #12, rgtro, Clbnx
+        LeerCuentaBanamex rgtro
         referencia$ = String(8, " ") + "01"
         If Val(Clbnx.Q1) < 1 Then GoTo nuevo
             If ConNom1.TextMatrix(r1, 20) > "" Then
@@ -1692,6 +1692,7 @@ Private Sub Form_Unload(Cancel As Integer)
     Clipboard.Clear
     Close 2, 3, 4, 5, 6, 8, 12, 14, 95
     mRutaNominaActiva = ""
+    Set mRegistrosOmitidos = Nothing
     Form1.Show
     On Error GoTo 0
 End Sub
@@ -3292,6 +3293,30 @@ Sub inte_grar()
      
 End Sub
 
+Private Sub LeerCuentaBanamex(ByVal idEmpleado As Long)
+
+    Dim totalRegistros As Long
+
+    'Limpiar informacion del empleado anterior
+    Clbnx.Q1 = ""
+    
+    If idEmpleado < 1 Then Exit Sub
+    totalRegistros = LOF(12) \ Len(Clbnx)
+
+    'Recuperar solamente posiciones existentes
+    If idEmpleado <= totalRegistros Then
+
+        Get #12, idEmpleado, Clbnx
+
+        'Limpiar posiciones completamente vacias
+        If Trim$(Replace(Clbnx.Q1, vbNullChar, "")) = "" Then
+            Clbnx.Q1 = ""
+        End If
+
+    End If
+
+End Sub
+
 Sub carganom()
     ingresos = 0
     deducciones = 0
@@ -3381,10 +3406,14 @@ Sub carganom()
     ' _____________________________________ No visibles
     
     locobra
-    
-    Get 12, regtro, Clbnx
-    
-    ConNom1.TextMatrix(li, 24) = (" " + Clbnx.Q1)
+    LeerCuentaBanamex regtro
+
+    If Trim$(Clbnx.Q1) <> "" Then
+        ConNom1.TextMatrix(li, 24) = " " & Clbnx.Q1
+    Else
+        ConNom1.TextMatrix(li, 24) = ""
+    End If
+
     Rem 24 Cuenta de banco
 End Sub
 Sub define()
@@ -3532,12 +3561,17 @@ Sub genenom(gg)
         ConNom1.TextMatrix(li, 23) = 0
     End If
        
-    Get 12, regtro, Clbnx
-       
-    ConNom1.TextMatrix(li, 24) = (" " + Clbnx.Q1)
+    LeerCuentaBanamex regtro
+
+    If Trim$(Clbnx.Q1) <> "" Then
+        ConNom1.TextMatrix(li, 24) = " " & Clbnx.Q1
+    Else
+        ConNom1.TextMatrix(li, 24) = ""
+    End If
+
     locobra
-    
- End Sub
+
+End Sub
 
 Private Function AvisoExentosCFDI() As String
 
@@ -3624,6 +3658,12 @@ Private Sub archnom_Click(Index As Integer)
     ConNom1.Row = 1
     
     For f = 1 To registrosArchivo
+        'No modificar registros omitidos durante la reapertura
+        If Not mRegistrosOmitidos Is Nothing Then
+            If mRegistrosOmitidos.Exists(CStr(f)) Then
+                GoTo SiguienteRegistroInicial
+            End If
+        End If
      nomina.dias = 0: nomina.hsnor = 0: nomina.hs_no = 0
      nomina.hs_nor = 0: nomina.hs_dbl = 0: nomina.hs_tri = 0
      nomina.hsdbl = 0: nomina.hs_db = 0: nomina.hstri = 0
@@ -3634,8 +3674,10 @@ Private Sub archnom_Click(Index As Integer)
      nomina.ptu = 0: nomina.exentos = 0
      nomina.prestamos = 0: nomina.fonacot = 0: nomina.telefono = 0
      nomina.otraded = 0
-
      Put 6, f, nomina
+     
+SiguienteRegistroInicial:
+
     Next f
 For f = 1 To limite
    If ConNom1.TextMatrix(f, 0) <> "" Then regtro = ConNom1.TextMatrix(f, 0) Else regtro = 0
@@ -4804,6 +4846,37 @@ Public Property Get TieneCapturaPendiente() As Boolean
     TieneCapturaPendiente = (archiva_o <> 0)
 End Property
 
+Private Function TieneImportesArchivados() As Boolean
+
+    TieneImportesArchivados = False
+
+    'Percepciones almacenadas en la nomina
+    If nomina.sueldo <> 0 Then GoTo TieneMovimientos
+    If nomina.hs_nor <> 0 Then GoTo TieneMovimientos
+    If nomina.hs_dbl <> 0 Then GoTo TieneMovimientos
+    If nomina.hs_tri <> 0 Then GoTo TieneMovimientos
+    If nomina.viaticos <> 0 Then GoTo TieneMovimientos
+    If nomina.pvac <> 0 Then GoTo TieneMovimientos
+    If nomina.otras <> 0 Then GoTo TieneMovimientos
+    If nomina.aguin <> 0 Then GoTo TieneMovimientos
+    If nomina.ptu <> 0 Then GoTo TieneMovimientos
+    If nomina.exentos <> 0 Then GoTo TieneMovimientos
+
+    'Deducciones almacenadas en la nomina
+    If nomina.ispt <> 0 Then GoTo TieneMovimientos
+    If nomina.crdsal <> 0 Then GoTo TieneMovimientos
+    If nomina.imss <> 0 Then GoTo TieneMovimientos
+    If nomina.prestamos <> 0 Then GoTo TieneMovimientos
+    If nomina.fonacot <> 0 Then GoTo TieneMovimientos
+    If nomina.telefono <> 0 Then GoTo TieneMovimientos
+    If nomina.otraded <> 0 Then GoTo TieneMovimientos
+
+    Exit Function
+
+TieneMovimientos:
+    TieneImportesArchivados = True
+End Function
+
 Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
 
     Dim datosControl As ControlFechaNomina
@@ -4813,11 +4886,9 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
     Dim nombreArchivo As String
     Dim registros As Long
     Dim registro As Long
-    Dim hayDatos As Variant
     Dim descripcionError As String
     Dim totalMaestro As Long
     Dim totalCmp As Long
-    Dim totalBnx As Long
     On Error GoTo ErrorCarga
 
     CargarEdicionArchivada = False
@@ -4825,6 +4896,7 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
     archiva_o = 0
     mRutaNominaActiva = ""
     mRestaurandoNomina = True
+    Set mRegistrosOmitidos = Nothing
 
     If Not NominaPuedeModificarse(rutaNomina) Then
         GoTo SinPermiso
@@ -4942,7 +5014,6 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
     'Obtener cantidad real de registros
     totalMaestro = LOF(8) \ Len(maestro)
     totalCmp = LOF(14) \ Len(nom_com)
-    totalBnx = LOF(12) \ Len(Clbnx)
 
     ConNom1.Redraw = False
     ConNom1.Clear
@@ -4952,15 +5023,15 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
     ConNom1.Col = 0
     define
     limite = 0
+    
+    Set mRegistrosOmitidos = CreateObject("Scripting.Dictionary")
 
-    'Recuperar importes sin recalcular
+    'Recuperar exclusivamente los movimientos archivados
     For registro = 1 To registros
+
         Get #6, registro, nomina
 
-        hayDatos = 0
-        verifica hayDatos
-
-        If hayDatos > 0 Then
+        If TieneImportesArchivados() Then
             'Validar solamente registros con movimientos
             If registro > totalMaestro Then
                 Err.Raise vbObjectError + 711, , "Archivo maestro incompleto. Registro: " & registro
@@ -4968,10 +5039,6 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
 
             If registro > totalCmp Then
                 Err.Raise vbObjectError + 712, , "Archivo CMP incompleto. Registro: " & registro
-            End If
-
-            If registro > totalBnx Then
-                Err.Raise vbObjectError + 713, , "Archivo Banamex incompleto. Registro: " & registro
             End If
 
             Get #2, registro, personal
@@ -4985,6 +5052,9 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
             ConNom1.Col = 0
             ConNom1.Text = Format$(registro, "#####")
             carganom
+        Else
+            'Conservar los registros que no se muestran
+            mRegistrosOmitidos.Add CStr(registro), True
         End If
     Next registro
 

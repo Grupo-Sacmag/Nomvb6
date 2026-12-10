@@ -29,7 +29,7 @@ Begin VB.Form Form1
    End
    Begin VB.DriveListBox Drive1 
       Height          =   375
-      Left            =   5280
+      Left            =   5160
       TabIndex        =   9
       Top             =   240
       Width           =   3975
