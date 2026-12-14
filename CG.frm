@@ -117,6 +117,7 @@ Sub sumavert()
 End Sub
 
 Private Sub Apl1_DblClick()
+    If SalidaDesdeVisor Then Exit Sub
    Get 8, Apl1.TextMatrix(Apl1.Row, 0), maestro
    base = Apl1.TextMatrix(Apl1.Row, 2)
    tar = Apl1.TextMatrix(Apl1.Row, 0)
@@ -148,8 +149,8 @@ Private Sub Apl1_LeaveCell()
  End If
 End Sub
     
-
 Private Sub AplCorr_Click()
+    If SalidaDesdeVisor Then Exit Sub
   Apl1_DblClick
 End Sub
 Sub tituloApl()
@@ -251,11 +252,12 @@ Private Sub AplImpTot_Click()
 End Sub
 
 Private Sub AplVerP_Click()
-  Rem Poliza1.Show
+    If SalidaDesdeVisor Then Exit Sub
   AplNom.Show
 End Sub
 
 Private Sub ApRec_Click()
+    If SalidaDesdeVisor Then Exit Sub
    Apl1.Clear
    Form_Load
 End Sub
@@ -288,6 +290,12 @@ Private Sub EditSelT_Click()
 End Sub
 
 Private Sub Form_Load()
+    If SalidaDesdeVisor Then
+        AplCorr.Enabled = False
+        ApRec.Enabled = False
+        AplPol.Visible = False
+    End If
+    
     cont_reng = 2
     abre_arch
     gene_col
@@ -335,12 +343,14 @@ Sub desc_nomina()
         convierte
         base = Form8.ConNom1.TextMatrix(r, 11)
         For i = 1 To 20
-           If obra(1) = 0 Then
-             obra(1) = 9000:
-             porcentaje(1) = 100
-             grabamaestro
-             Put 8, regtro, maestro
-           End If
+          If obra(1) = 0 Then
+            obra(1) = 9000
+            porcentaje(1) = 100
+            If Not SalidaDesdeVisor Then
+                grabamaestro
+                Put #8, regtro, maestro
+            End If
+        End If
            If obra(i) > 0 Then
                 siexiste = False
                 For f = 3 To Apl1.Cols - 1
@@ -386,15 +396,30 @@ Sub gene_col()
   Next i
   
 End Sub
+
 Sub abre_arch()
-  DirCost = dir_obras + "Cataux"
-  Close 9: Open DirCost For Random As 9 Len = Len(CATAUX)
-  gm = LOF(9) / Len(CATAUX)
+    DirCost = dir_obras + "Cataux"
+    Close #9
+    If SalidaDesdeVisor Then
+        gm = 0
+        If DirCost = "Cataux" Then Exit Sub
+        If Dir$(DirCost) = "" Then Exit Sub
+        Open DirCost For Random Access Read As #9 Len = Len(CATAUX)
+    Else
+        Open DirCost For Random As #9 Len = Len(CATAUX)
+    End If
+    gm = LOF(9) \ Len(CATAUX)
 End Sub
 
 Sub BuscNom()
-   Rem Apl1.Row = 1
-   For f = 11 To 410: Get 9, f, CATAUX
+    Dim limiteCatalogo As Long
+    limiteCatalogo = 410
+
+    If SalidaDesdeVisor Then
+        If gm < limiteCatalogo Then limiteCatalogo = gm
+    End If
+    For f = 11 To limiteCatalogo
+        Get #9, f, CATAUX
       If Val(CATAUX.C1) = col_obra(i) Then
           Apl1.CellFontSize = 4
           Apl1.ColAlignment(i + 2) = 3
@@ -425,10 +450,14 @@ Sub agrega_obra()
           End If
        Next f
        If siexiste = False Then
-           cont_obr = cont_obr + 1
-           col_obra(cont_obr) = obra(i)
+           If SalidaDesdeVisor Then
+                If cont_obr >= 99 Then
+                    Err.Raise vbObjectError + 914, , "Se excedio la capacidad del listado de obras."
+                End If
+            End If
+        cont_obr = cont_obr + 1
+        col_obra(cont_obr) = obra(i)
        End If
-    
     End If
    Next i
 End Sub

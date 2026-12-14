@@ -147,7 +147,15 @@ On Error GoTo ErrorHandler
 
     NOMCF.Row = 0
 
-    Open "DatCFDI.dno" For Random As 7 Len = Len(DATcf)
+    If SalidaDesdeVisor Then
+        If Dir$("DatCFDI.dno") = "" Then
+            Err.Raise vbObjectError + 920, , "No existe el catalogo de columnas CFDI."
+        End If
+
+        Open "DatCFDI.dno" For Random Access Read As #7 Len = Len(DATcf)
+    Else
+        Open "DatCFDI.dno" For Random As 7 Len = Len(DATcf)
+    End If
 
     For I_7 = 0 To cm - 1
         NOMCF.Col = I_7
@@ -276,15 +284,35 @@ Private Sub InicializarGridCFDI()
 End Sub
 
 Private Sub Form_Load()
-
+    
+    If SalidaDesdeVisor Then
+        On Error GoTo ErrorCargaVisor
+    End If
+    
     IniCols
     
     Close 10
     Close 7
     
-    Open "EMP_CFDI.DNO" For Random As 10 Len = Len(EmpCFDI)
-    Open "Perscfdi.dno" For Random As 7 Len = Len(Empleado_1)
-    Open "PerOtre.dno" For Random As 9 Len = Len(Otros_Rgtros)
+    If SalidaDesdeVisor Then
+        If Dir$("EMP_CFDI.DNO") = "" Or Dir$("Perscfdi.dno") = "" Or Dir$("PerOtre.dno") = "" Then
+            Err.Raise vbObjectError + 922, , "Faltan archivos complementarios de CFDI."
+        End If
+
+        Open "EMP_CFDI.DNO" For Random Access Read As #10 Len = Len(EmpCFDI)
+        Open "Perscfdi.dno" For Random Access Read As #7 Len = Len(Empleado_1)
+        Open "PerOtre.dno" For Random Access Read As #9 Len = Len(Otros_Rgtros)
+            
+        ExigirRegistroSalida 10, 1, Len(EmpCFDI), "EMP_CFDI.DNO"
+        If LOF(7) Mod Len(Empleado_1) <> 0 Or LOF(9) Mod Len(Otros_Rgtros) <> 0 Then
+            Err.Raise vbObjectError + 923, , "Los archivos complementarios contienen registros incompletos."
+        End If
+        SDI(0).Visible = False
+    Else
+        Open "EMP_CFDI.DNO" For Random As 10 Len = Len(EmpCFDI)
+        Open "Perscfdi.dno" For Random As 7 Len = Len(Empleado_1)
+        Open "PerOtre.dno" For Random As 9 Len = Len(Otros_Rgtros)
+    End If
     
     Get 10, 1, EmpCFDI
     
@@ -326,7 +354,9 @@ DENUEVO:
         
     EmpCFDI.Folio = Folio: EmpCFDI.Consecutivo = ConNomina: EmpCFDI.serie = serie:  EmpCFDI.RegPatr = Reg_Patr: EmpCFDI.RiesgoImss = RiesgoImss
 
-    Put 10, 1, EmpCFDI
+    If Not SalidaDesdeVisor Then
+        Put #10, 1, EmpCFDI
+    End If
     Dim x8 As Long
     Dim x9 As Long
     
@@ -336,7 +366,12 @@ DENUEVO:
         Folio = Folio + 1
         If IsNumeric(Form8.ConNom1.TextMatrix(I7, 0)) Then
             NumerodePersonal = Form8.ConNom1.TextMatrix(I7, 0)
+            If SalidaDesdeVisor Then
+                ExigirRegistroSalida 7, NumerodePersonal, Len(Empleado_1), "Perscfdi.dno"
+                ExigirRegistroSalida 9, NumerodePersonal, Len(Otros_Rgtros), "PerOtre.dno"
+            End If
         End If
+        
         reng
         MdAbr_1
     Next I7
@@ -344,9 +379,18 @@ DENUEVO:
    Rem ActualizarCorreos
     
     Get 10, 1, EmpCFDI: EmpCFDI.Folio = Folio
-    Put 10, 1, EmpCFDI
+    
+    If Not SalidaDesdeVisor Then
+        Put #10, 1, EmpCFDI
+    End If
     Close 7, 9, 10
         
+    If SalidaDesdeVisor Then
+        NOMCF.Rows = Form8.ConNom1.Rows - 2
+        MsgBox "Plantilla recuperada con los importes archivados." & vbCrLf & "Verifique los datos fiscales, folios, salarios de cotizacion y distribucion de percepciones exentas antes de timbrar.", vbInformation, "CFDI desde visor"
+        Exit Sub
+    End If
+
     SDI_Click (Index)
     fila = 0
         
@@ -359,7 +403,9 @@ DENUEVO:
     Loop
     
 handler:
-
+    Exit Sub
+ErrorCargaVisor:
+    Err.Raise vbObjectError + 924, , Err.Description
 End Sub
 
 Public Function ObtenerCorreo(ByVal RFC As String) As String
@@ -628,7 +674,7 @@ On Error GoTo ErrorHandler
     '6 7 CIUDAD
         NOMCF2.NOMCF.TextMatrix(I7, 5) = Trim(Empleado_1.Ciudad):
     '7 8 ESTADO
-        NOMCF2.NOMCF.TextMatrix(I7, 6) = Trim(Empleado_1.Estado):
+        NOMCF2.NOMCF.TextMatrix(I7, 6) = Trim(Empleado_1.estado):
     '8 9 DELEGACION
         NOMCF2.NOMCF.TextMatrix(I7, 7) = Trim(Empleado_1.Delegacion):
     '9 10 CP
@@ -728,18 +774,24 @@ On Error GoTo ErrorHandler
         VMiFecha1 = Mid(Trim(MiFecha1), 7, 4) + "-" + Mid(Trim(MiFecha1), 4, 2) + "-" + Mid(Trim(MiFecha1), 1, 2)
         
     '43 44 FECHAPAGO
+    If SalidaDesdeVisor Then
+        NOMCF2.NOMCF.TextMatrix(I7, 43) = Mid$(MiFecha, 7, 4) & "-" & Mid$(MiFecha, 4, 2) & "-" & Left$(MiFecha, 2)
+        NOMCF2.NOMCF.TextMatrix(I7, 44) = Format$(VisorFechaInicial, "yyyy-mm-dd")
+        NOMCF2.NOMCF.TextMatrix(I7, 45) = Format$(VisorFechaFinal, "yyyy-mm-dd")
+    Else
         NOMCF2.NOMCF.TextMatrix(I7, 43) = VMiFecha
-    '44 45 FECHAINICIALPAGO
         NOMCF2.NOMCF.TextMatrix(I7, 44) = VMiFecha1
-    '45 46 FECHAFINALPAGO
         NOMCF2.NOMCF.TextMatrix(I7, 45) = VMiFecha
+    End If
     Rem *****************   MODIFICADO CON PARCHE DEL 6/6/17
     '46 47 NUMDIASPAGADOS
-       If N_ormal = 1 Then
-        NOMCF2.NOMCF.TextMatrix(I7, 46) = 1
-        Else
+    If SalidaDesdeVisor Then
         NOMCF2.NOMCF.TextMatrix(I7, 46) = Form8.ConNom1.TextMatrix(I7, 2)
-       End If
+    ElseIf N_ormal = 1 Then
+        NOMCF2.NOMCF.TextMatrix(I7, 46) = 1
+    Else
+        NOMCF2.NOMCF.TextMatrix(I7, 46) = Form8.ConNom1.TextMatrix(I7, 2)
+    End If
     '47 48 DEPARTAMENTO
         NOMCF2.NOMCF.TextMatrix(I7, 47) = "ADMINISTRACION"
     '48 49 CLABE
@@ -750,7 +802,11 @@ On Error GoTo ErrorHandler
         VFal = Mid(Trim(personal.fal), 7, 4) + "-" + Mid(Trim(personal.fal), 4, 2) + "-" + Mid(Trim(personal.fal), 1, 2)
         NOMCF2.NOMCF.TextMatrix(I7, 50) = VFal
     '51 52 ANTIGUEDAD
+    If SalidaDesdeVisor Then
+        NOMCF2.NOMCF.TextMatrix(I7, 51) = ""
+    Else
         NOMCF2.NOMCF.TextMatrix(I7, 51) = Year(MiFecha) - Year(MiFechaAlta)
+    End If
     '52 53 PUESTO
         NOMCF2.NOMCF.TextMatrix(I7, 52) = "Administracion"
     '53 54 TIPOCONTRATO
@@ -764,7 +820,12 @@ On Error GoTo ErrorHandler
                     NOMCF2.NOMCF.TextMatrix(I7, 55) = "04 QUINCENAL":
         End If
     '56 57 SALARIOBASECOTAPOR
+    If SalidaDesdeVisor Then
+        NOMCF2.NOMCF.TextMatrix(I7, 56) = ""
+        NOMCF2.NOMCF.TextMatrix(I7, 58) = ""
+    Else
         NOMCF2.NOMCF.TextMatrix(I7, 56) = Format(personal.ingr, "#,##0.00")
+    End If
     '57 58 RIESGOPUESTO
         NOMCF2.NOMCF.TextMatrix(I7, 57) = RiesgoImss
     '58 59 SALARIODIARIOINTEGRADO
@@ -861,8 +922,13 @@ On Error GoTo ErrorHandler
         NOMCF2.NOMCF.TextMatrix(I7, 99) = Format(sue3, "#,##0.00")
     'P002G / P002E Aguinaldo
     'P003G / P003E PTU
-    If NombreEspecialCFDI() = "AGUINALDO" Or NombreEspecialCFDI() = "PTU" Then
-
+    If SalidaDesdeVisor Then
+        NOMCF2.NOMCF.TextMatrix(I7, 100) = Format(agui5, "#,##0.00")
+        NOMCF2.NOMCF.TextMatrix(I7, 101) = Format(0, "#,##0.00")
+        NOMCF2.NOMCF.TextMatrix(I7, 102) = Format(ptu_1, "#,##0.00")
+        NOMCF2.NOMCF.TextMatrix(I7, 103) = Format(0, "#,##0.00")
+    ElseIf NombreEspecialCFDI() = "AGUINALDO" Or NombreEspecialCFDI() = "PTU" Then
+    
         'Importes gravados capturados
         NOMCF2.NOMCF.TextMatrix(I7, 100) = Format(agui5, "#,##0.00")
         NOMCF2.NOMCF.TextMatrix(I7, 102) = Format(ptu_1, "#,##0.00")
@@ -1299,13 +1365,48 @@ On Error GoTo ErrorHandler
         NOMCF2.NOMCF.TextMatrix(I7, 294) = Format(0, "#,##0.00")
     '295 BANDERA
         NOMCF2.NOMCF.TextMatrix(I7, 295) = 1
+    
+    If SalidaDesdeVisor Then
+        Dim conceptos As Integer
 
+        conceptos = 0
+
+        If sue3 <> 0 Then conceptos = conceptos + 1
+        If agui5 <> 0 Then conceptos = conceptos + 1
+        If ptu_1 <> 0 Then conceptos = conceptos + 1
+        If pva8 <> 0 Then conceptos = conceptos + 1
+        If via7 <> 0 Then conceptos = conceptos + 1
+        If otr9 <> 0 Then conceptos = conceptos + 1
+
+        NOMCF2.NOMCF.TextMatrix(I7, 101) = Format(0, "#,##0.00")
+        NOMCF2.NOMCF.TextMatrix(I7, 103) = Format(0, "#,##0.00")
+        NOMCF2.NOMCF.TextMatrix(I7, 127) = Format(0, "#,##0.00")
+        NOMCF2.NOMCF.TextMatrix(I7, 149) = Format(0, "#,##0.00")
+
+        If pee10 <> 0 Then
+            If N_ormal = 1 And conceptos = 1 Then
+                If agui5 <> 0 Then
+                    NOMCF2.NOMCF.TextMatrix(I7, 101) = Format(pee10, "#,##0.00")
+                ElseIf ptu_1 <> 0 Then
+                    NOMCF2.NOMCF.TextMatrix(I7, 103) = Format(pee10, "#,##0.00")
+                ElseIf via7 <> 0 Or otr9 <> 0 Then
+                    NOMCF2.NOMCF.TextMatrix(I7, 149) = Format(pee10, "#,##0.00")
+                Else
+                    NOMCF2.NOMCF.TextMatrix(I7, 127) = Format(pee10, "#,##0.00")
+                End If
+            Else
+                'Conservar el importe exento sin duplicarlo. La distribucion definitiva debe revisarse.
+                NOMCF2.NOMCF.TextMatrix(I7, 127) = Format(pee10, "#,##0.00")
+            End If
+        End If
+    End If
 Exit Sub
 ErrorHandler:
-
-    'No mostrar errores al usuario final.
-    'Solamente se registra en la ventana Immediate de VB6
-    'para poder diagnosticarlo durante desarrollo.
+    If SalidaDesdeVisor Then
+        Err.Raise vbObjectError + 925, , "Error CFDI en empleado " & NumerodePersonal & ": " & Err.Description
+    End If
+    
+    'No mostrar errores al usuario final. Solamente se registra en la ventana Immediate de VB6 para poder diagnosticarlo durante desarrollo.
     Debug.Print "Error en MdAbr_1"
     Debug.Print "Empleado: " & Nombrey
     Debug.Print "Numero empleado: " & NumerodePersonal
@@ -1318,9 +1419,9 @@ ErrorHandler:
 
 End Sub
 
-
 Private Sub SDI_Click(Index As Integer)
-
+    If SalidaDesdeVisor Then Exit Sub
+    
 On Error GoTo Gestionaerror
 
 Close 19

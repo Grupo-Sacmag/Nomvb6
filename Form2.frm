@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.Form Form2 
-   ClientHeight    =   7890
+   ClientHeight    =   7995
    ClientLeft      =   7560
    ClientTop       =   3570
    ClientWidth     =   10770
@@ -17,7 +17,7 @@ Begin VB.Form Form2
    EndProperty
    Icon            =   "Form2.frx":0000
    LinkTopic       =   "Form2"
-   ScaleHeight     =   7890
+   ScaleHeight     =   7995
    ScaleWidth      =   10770
    ShowInTaskbar   =   0   'False
    StartUpPosition =   2  'CenterScreen
@@ -26,7 +26,7 @@ Begin VB.Form Form2
       Height          =   495
       Left            =   8640
       TabIndex        =   39
-      Top             =   7200
+      Top             =   7320
       Width           =   1935
    End
    Begin VB.TextBox Text16 
@@ -36,7 +36,7 @@ Begin VB.Form Form2
       Height          =   390
       Left            =   1560
       TabIndex        =   38
-      Top             =   120
+      Top             =   240
       Width           =   4695
    End
    Begin VB.CommandButton Command2 
@@ -53,14 +53,14 @@ Begin VB.Form Form2
       Height          =   510
       Left            =   6480
       TabIndex        =   32
-      Top             =   7200
+      Top             =   7320
       Width           =   1935
    End
    Begin VB.Frame Frame4 
       Height          =   1215
       Left            =   6480
       TabIndex        =   23
-      Top             =   5760
+      Top             =   5880
       Width           =   4095
       Begin VB.TextBox Text14 
          Height          =   390
@@ -107,7 +107,7 @@ Begin VB.Form Form2
       Height          =   5535
       Left            =   120
       TabIndex        =   3
-      Top             =   2160
+      Top             =   2280
       Width           =   6135
       Begin VB.TextBox Text8 
          Height          =   390
@@ -231,7 +231,7 @@ Begin VB.Form Form2
       Height          =   1215
       Left            =   120
       TabIndex        =   1
-      Top             =   720
+      Top             =   840
       Width           =   6135
       Begin VB.TextBox Text2 
          Height          =   405
@@ -278,7 +278,7 @@ Begin VB.Form Form2
       Height          =   4815
       Left            =   6480
       TabIndex        =   0
-      Top             =   720
+      Top             =   840
       Width           =   4095
       Begin VB.TextBox Text15 
          Alignment       =   1  'Right Justify
@@ -383,7 +383,7 @@ Begin VB.Form Form2
       Height          =   375
       Left            =   240
       TabIndex        =   35
-      Top             =   120
+      Top             =   240
       Width           =   1215
    End
    Begin VB.Label LabelAnterior 
@@ -393,7 +393,7 @@ Begin VB.Form Form2
       Height          =   375
       Left            =   6480
       TabIndex        =   34
-      Top             =   120
+      Top             =   240
       Width           =   3495
    End
    Begin VB.Menu cedulaFiscal 
@@ -415,6 +415,8 @@ Private mRegistroPersonal As Long
 Private mAltaPersonal As Boolean
 Private mCargandoFicha As Boolean
 Private mRutaPersonal As String
+Private mValoresOriginales(1 To 16) As String
+Private mFichaLista As Boolean
 
 Dim camposValidosGlobal As Boolean
 Dim empleadoDuplicado As Boolean
@@ -436,8 +438,24 @@ Public Sub Form_Load()
     Text12.Locked = True
     Text15.Locked = True
 
-    cedulaFiscal.Visible = Not EsEmpresaLocal(emp)
+    cedulaFiscal.Visible = True
+    cedulaFiscal.Enabled = False
+    
+    Text1.MaxLength = 10
+    Text2.MaxLength = 10
 
+    Text3.MaxLength = 13
+    Text4.MaxLength = 18
+
+    Text5.MaxLength = 20
+    Text6.MaxLength = 20
+    Text7.MaxLength = 20
+
+    Text8.MaxLength = 11
+
+    Text12.Locked = True
+    Text15.Locked = True
+    
     limpiarCampos
 
 End Sub
@@ -453,6 +471,7 @@ Private Sub Text1_KeyPress(KeyAscii As Integer)
     If KeyAscii = 13 Then
         Text3.SetFocus
     End If
+    FiltrarTeclaFicha Text1, KeyAscii, 1
 End Sub
 
 Private Sub Text16_KeyPress(KeyAscii As Integer)
@@ -473,6 +492,7 @@ Private Sub Text16_KeyPress(KeyAscii As Integer)
     Else
         Call cargarEmpleado(id)
     End If
+    FiltrarTeclaFicha Text16, KeyAscii, 16
 End Sub
 
 Private Sub Text2_KeyPress(KeyAscii As Integer)
@@ -480,10 +500,39 @@ Private Sub Text2_KeyPress(KeyAscii As Integer)
         KeyAscii = 0
         Text3.SetFocus
     End If
+    FiltrarTeclaFicha Text2, KeyAscii, 2
+End Sub
+
+Private Sub Text3_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text3, KeyAscii, 3
 End Sub
 
 Private Sub Text3_Change()
     'RFC y CURP son campos independientes
+End Sub
+
+Private Sub Text4_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text4, KeyAscii, 4
+End Sub
+
+Private Sub Text5_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text5, KeyAscii, 5
+End Sub
+
+Private Sub Text6_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text6, KeyAscii, 6
+End Sub
+
+Private Sub Text7_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text7, KeyAscii, 7
+End Sub
+
+Private Sub Text8_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text8, KeyAscii, 8
+End Sub
+
+Private Sub Text9_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text9, KeyAscii, 9
 End Sub
 
 Private Sub Text9_Change()
@@ -492,10 +541,18 @@ Private Sub Text9_Change()
         calcularImpuestoMensual
 End Sub
 
+Private Sub Text10_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text10, KeyAscii, 10
+End Sub
+
 Private Sub Text10_Change()
     If mCargandoFicha Then Exit Sub
         calcularSalarioDiario
         calcularImpuestoMensual
+End Sub
+
+Private Sub Text11_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text11, KeyAscii, 11
 End Sub
 
 Private Sub Text11_Change()
@@ -504,35 +561,51 @@ Private Sub Text11_Change()
         calcularImpuestoMensual
 End Sub
 
-Sub calcularSalarioDiario()
-Dim antiguedad As Integer
-Dim facto As Double
-Dim totalIngr As Currency
+Private Sub Text13_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text13, KeyAscii, 13
+End Sub
 
-    antiguedad = CalcularAntiguedad(Text1.Text)
-    facto = 0
-    totalIngr = 0
-     
-    If IsNumeric(Text9.Text) Then totalIngr = totalIngr + Text9.Text
-    If IsNumeric(Text10.Text) Then totalIngr = totalIngr + Text10.Text
-    If IsNumeric(Text11.Text) Then totalIngr = totalIngr + Text11.Text
-     
-    factor antiguedad, facto
-     
-    Text12.Text = Format((totalIngr * facto), z1$)
-     
-    If IsNumeric(Text12.Text) Then
-        If Text12.Text > (25 * empresa.sm) Then
-            Text12.Text = Format((25 * empresa.sm), z1$)
-        End If
-    End If
+Private Sub Text14_KeyPress(KeyAscii As Integer)
+    FiltrarTeclaFicha Text14, KeyAscii, 14
+End Sub
+
+Sub calcularSalarioDiario()
+
+    Dim sueldo As Currency
+    Dim ofDiarios As Currency
+    Dim otrosDiarios As Currency
+    Dim integrado As Currency
+
+    On Error GoTo Salida
+
+    sueldo = NumeroFicha(Text9.Text, 9)
+    ofDiarios = NumeroFicha(Text10.Text, 10)
+    otrosDiarios = NumeroFicha(Text11.Text, 11)
+
+    integrado = CalcularSDIPersonal(Text1.Text, sueldo, ofDiarios, otrosDiarios)
+    Text12.Text = Format$(integrado, "0.0000")
     
+    Exit Sub
+
+Salida:
+    'Evitar mostrar un SDI anterior mientras se esta capturando un importe incompleto.
+    Text12.Text = ""
+
 End Sub
 
 Private Sub cedulaFiscal_Click()
-    If EsEmpresaLocal(emp) Then Exit Sub
+
     If mAltaPersonal Then Exit Sub
+    If Not mFichaLista Then Exit Sub
+    If mRegistroPersonal < 1 Then Exit Sub
+
     If Text16.Text <> CStr(mRegistroPersonal) Then Exit Sub
+
+    If StrComp(CurDir$, mRutaPersonal, vbTextCompare) <> 0 Then
+        MsgBox "El directorio de empresa ha cambiado.", vbExclamation
+        Exit Sub
+    End If
+
     FormCedulaFiscal.Show vbModal
 End Sub
 
@@ -650,6 +723,7 @@ Private Sub limpiarCampos()
     largoMaestro = CantidadRegistrosLocal("maestro.dno", Len(maestro))
     
     mAltaPersonal = True
+    mFichaLista = False
     mRegistroPersonal = largoPersonal + 1
 
     For i = 1 To 15
@@ -730,6 +804,8 @@ Public Function cargarEmpleado(ByVal id As Long) As Boolean
     Dim descripcionError As String
 
     On Error GoTo ErrorEmpleado
+    mFichaLista = False
+    Command3.Enabled = False
 
     cargarEmpleado = False
 
@@ -801,11 +877,13 @@ Public Function cargarEmpleado(ByVal id As Long) As Boolean
     Command3.Enabled = True
 
     Me.Caption = "Edicion de personal"
-    cedulaFiscal.Enabled = Not EsEmpresaLocal(emp)
+    cedulaFiscal.Enabled = True
     mCargandoFicha = False
+    
     calcularImpuestoMensual
+    ConservarValoresOriginales
+    Command3.Enabled = True
     cargarEmpleado = True
-
     GoTo Salida
 
 ErrorEmpleado:
@@ -942,6 +1020,44 @@ Private Function ImportePersonal(ByVal valor As String, ByVal campo As String) A
     ImportePersonal = CCur(valor)
 End Function
 
+Private Function PosicionAuxiliarVaciaAlta(ByVal Archivo As String, ByVal ancho As Long, ByVal id As Long) As Boolean
+
+    Dim canal As Integer
+    Dim Datos() As Byte
+    Dim i As Long
+
+    On Error GoTo Salida
+
+    PosicionAuxiliarVaciaAlta = False
+
+    If id < 1 Or ancho <= 0 Then Exit Function
+
+    canal = FreeFile
+
+    Open Archivo For Binary Access Read Shared As #canal
+
+    If LOF(canal) Mod ancho <> 0 Then GoTo Salida
+
+    If id > LOF(canal) \ ancho Then
+        PosicionAuxiliarVaciaAlta = True
+        GoTo Salida
+    End If
+
+    ReDim Datos(0 To ancho - 1)
+
+    Get #canal, CLng(id - 1) * ancho + 1, Datos
+
+    'Aceptar solamente posiciones completamente vacias
+    For i = LBound(Datos) To UBound(Datos)
+        If Datos(i) <> 0 Then GoTo Salida
+    Next i
+    PosicionAuxiliarVaciaAlta = True
+
+Salida:
+    On Error Resume Next
+    If canal > 0 Then Close #canal
+End Function
+
 Private Sub guardarRegistro()
 
     Dim fp As Integer
@@ -980,7 +1096,12 @@ Private Sub guardarRegistro()
     Dim descripcionError As String
 
     On Error GoTo ErrorGuardar
-
+    
+    If Not mAltaPersonal Then
+        GuardarCambiosFicha
+        Exit Sub
+    End If
+    
     If StrComp(CurDir$, mRutaPersonal, vbTextCompare) <> 0 Then
         Err.Raise vbObjectError + 807, , "El directorio de empresa ha cambiado."
     End If
@@ -998,24 +1119,40 @@ Private Sub guardarRegistro()
     End If
 
     If Trim$(Text1.Text) <> "" Then
-        If Not IsDate(Text1.Text) Then
+        If Not FechaPersonalCorrecta(Text1.Text) Then
             Err.Raise vbObjectError + 811, , "La fecha de alta no es valida."
         End If
     End If
 
     If Trim$(Text2.Text) <> "" Then
-        If Not IsDate(Text2.Text) Then
+        If Not FechaPersonalCorrecta(Text2.Text) Then
             Err.Raise vbObjectError + 812, , "La fecha de baja no es valida."
         End If
     End If
+    
+    Dim campoAlta As Integer
+    Dim valorAlta As String
+    For campoAlta = 1 To 14
+        If campoAlta <> 12 Then
+            valorAlta = TextoFicha(Me.Controls("Text" & CStr(campoAlta)).Text)
+            If Not EntradaFichaValida(valorAlta, campoAlta) Then
+                Err.Raise vbObjectError + 983, , "Caracteres invalidos en el campo " & campoAlta
+            End If
+            If CampoNumericoFicha(campoAlta) Then
+                If valorAlta <> "" Then
+                    Call NumeroFicha(valorAlta, campoAlta)
+                End If
+            End If
+        End If
+    Next campoAlta
 
-    sueldo = ImportePersonal(Text9.Text, "Salario diario")
-    ofDiarios = ImportePersonal(Text10.Text, "O.F. diarios")
-    otrosDiarios = ImportePersonal(Text11.Text, "Otros ingresos")
-    integrado = ImportePersonal(Text12.Text, "Salario integrado")
-
-    obraNueva = ImportePersonal(Text13.Text, "Numero de obra")
-    porcentajeNuevo = ImportePersonal(Text14.Text, "Porcentaje")
+    sueldo = NumeroFicha(Text9.Text, 9)
+    ofDiarios = NumeroFicha(Text10.Text, 10)
+    otrosDiarios = NumeroFicha(Text11.Text, 11)
+    integrado = CalcularSDIPersonal(Text1.Text, sueldo, ofDiarios, otrosDiarios)
+    
+    obraNueva = NumeroFicha(Text13.Text, 13)
+    porcentajeNuevo = NumeroFicha(Text14.Text, 14)
 
     If obraNueva < 0 Or obraNueva > 32767 Or obraNueva <> Fix(obraNueva) Then
         Err.Raise vbObjectError + 813, , "El numero de obra no es valido."
@@ -1030,13 +1167,13 @@ Private Sub guardarRegistro()
     totalMaestro = CantidadRegistrosLocal("maestro.dno", Len(m))
 
     fp = FreeFile
-    Open "personal.dno" For Random Access Read Write Lock Read Write As #fp Len = Len(p)
+    Open "personal.dno" For Random Access Read Write Lock Write As #fp Len = Len(p)
 
     fo = FreeFile
-    Open "PerOtre.dno" For Random Access Read Write Lock Read Write As #fo Len = Len(o)
+    Open "PerOtre.dno" For Random Access Read Write Lock Write As #fo Len = Len(o)
 
     fm = FreeFile
-    Open "maestro.dno" For Random Access Read Write Lock Read Write As #fm Len = Len(m)
+    Open "maestro.dno" For Random Access Read Write Lock Write As #fm Len = Len(m)
 
     totalPersonal = LOF(fp) \ Len(p)
     totalOtros = LOF(fo) \ Len(o)
@@ -1049,9 +1186,17 @@ Private Sub guardarRegistro()
             Err.Raise vbObjectError + 815, , "El siguiente ID disponible ha cambiado."
         End If
 
-        'No reutilizar posiciones auxiliares ocupadas
-        If id <= totalOtros Or id <= totalMaestro Then
-            Err.Raise vbObjectError + 816, , "El nuevo ID ya tiene registros auxiliares. Revise los archivos de personal."
+        'Verificar posiciones auxiliares preasignadas
+        If id <= totalOtros Then
+            If Not PosicionAuxiliarVaciaAlta("PerOtre.dno", Len(o), id) Then
+                Err.Raise vbObjectError + 816, , "La posicion " & id & " de PerOtre.dno esta ocupada o no pudo verificarse."
+            End If
+        End If
+
+        If id <= totalMaestro Then
+            If Not PosicionAuxiliarVaciaAlta("maestro.dno", Len(m), id) Then
+                Err.Raise vbObjectError + 816, , "La posicion " & id & " de maestro.dno esta ocupada o no pudo verificarse."
+            End If
         End If
     Else
         If id > totalPersonal Then
@@ -1168,4 +1313,88 @@ Private Function IsValidCURP(ByVal curp As String) As Boolean
     IsValidCURP = regex.Test(curp)
 End Function
 
-' comentario
+Private Sub ConservarValoresOriginales()
+    Dim i As Integer
+    
+    For i = 1 To 16
+        mValoresOriginales(i) = Me.Controls("Text" & CStr(i)).Text
+    Next i
+    mFichaLista = True
+End Sub
+
+Private Sub GuardarCambiosFicha()
+
+    Dim nuevos(1 To 16) As String
+    Dim cambios(1 To 16) As Boolean
+
+    Dim i As Integer
+    Dim id As Long
+    Dim cantidadCambios As Integer
+
+    Dim nombreEsperado As String
+    Dim descripcionError As String
+
+    On Error GoTo ErrorGuardar
+
+    If Not mFichaLista Then Exit Sub
+    If mAltaPersonal Then Exit Sub
+    
+    If StrComp(CurDir$, mRutaPersonal, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 980, , "El directorio de empresa ha cambiado."
+    End If
+    If Not IdRegistroValido(Text16.Text, id) Then
+        Err.Raise vbObjectError + 981, , "El identificador no es valido."
+    End If
+
+    If id <> mRegistroPersonal Then
+        Err.Raise vbObjectError + 982, , "Presione Enter para recuperar el empleado indicado."
+    End If
+
+    'Comparar solo los campos editables
+    For i = 1 To 14
+        If i <> 12 Then
+            nuevos(i) = Me.Controls("Text" & CStr(i)).Text
+            cambios(i) = (nuevos(i) <> mValoresOriginales(i))
+            If cambios(i) Then
+                cantidadCambios = cantidadCambios + 1
+            End If
+        End If
+    Next i
+
+    If cantidadCambios = 0 Then
+        MsgBox "No existen cambios para guardar.", vbInformation, "Personal"
+        Exit Sub
+    End If
+
+    nombreEsperado = Trim$(TextoFicha(mValoresOriginales(6)) & " " & TextoFicha(mValoresOriginales(7)) & " " & TextoFicha(mValoresOriginales(5)))
+    GuardarCamposPersonal id, mValoresOriginales, nuevos, cambios, nombreEsperado, True
+    
+    mCargandoFicha = True
+
+    'Actualizar la referencia de los campos guardados
+    For i = 1 To 14
+        If cambios(i) Then
+            Me.Controls("Text" & CStr(i)).Text = nuevos(i)
+            mValoresOriginales(i) = nuevos(i)
+        End If
+    Next i
+
+    If cambios(1) Or cambios(9) Or cambios(10) Or cambios(11) Then
+        'Mostrar el SDI efectivamente guardado
+        Text12.Text = nuevos(12)
+        mValoresOriginales(12) = nuevos(12)
+    Else
+        'Conservar el SDI original
+        Text12.Text = mValoresOriginales(12)
+    End If
+    
+    mCargandoFicha = False
+    MsgBox "Se actualizo correctamente el empleado " & id & ".", vbInformation, "Personal"
+    Exit Sub
+
+ErrorGuardar:
+    descripcionError = Err.Description
+    mCargandoFicha = False
+    MsgBox "No fue posible guardar el empleado." & vbCrLf & descripcionError, vbExclamation, "Personal"
+
+End Sub

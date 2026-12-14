@@ -12,7 +12,7 @@ Type per
     nom As String * 20
     ape1 As String * 20
     ape2 As String * 20
-    RFC As String * 18
+    rfc As String * 18
     imss As String * 18
     fal As String * 12
     fab As String * 12
@@ -255,44 +255,66 @@ End Type
     Tipo As Integer
     Creacion As Date
     FechaLimite As Date
-    Anio As Integer
+    anio As Integer
     Mes As Integer
     DiaPago As Integer
     Quincena As Integer
-    FechaPago As String * 20
+    fechaPago As String * 20
     CalculoAnual As Integer
     ExentoInicial As Currency
     titulo As String * 150
 End Type
 
 Public RutaEdicionSolicitada As String
+
+Public SalidaDesdeVisor As Boolean
+Public VisorTieneCMP As Boolean
+Public VisorFechaInicial As Date
+Public VisorFechaFinal As Date
  
- Public deducciones As Currency
- Public personal As per, neto As Currency
- Public rgtro As Double, CREDITO_PROV As Currency
- Public articulo As art, final As Long, APLICAR
- Public subsidio As subs, impto As Currency
- Public credito As cred, base As Currency, Sub_Aplic1 As Currency, ImtoTo_otra As Currency
- Public z1$, mm(12) As String * 20, cm, Dm, z2$, ddm
- Public subdirectorio$, valor$, dd(12) As Integer
- Public Dir_imptos As String, regtro As Integer
- Public arch_tr As String, tar As Integer, Direc_torio
- Public dir_obras As String, baseanual As Currency, cal_anual As Integer, baseor As Currency
- Public obra(22) As Currency, porcentaje(22) As Currency, Base_anual1 As Currency, Psub_Extra As Currency
- Public estadoDelaConexion
+Public deducciones As Currency
+Public personal As per, neto As Currency
+Public rgtro As Double, CREDITO_PROV As Currency
+Public articulo As art, final As Long, APLICAR
+Public subsidio As subs, impto As Currency
+Public credito As cred, base As Currency, Sub_Aplic1 As Currency, ImtoTo_otra As Currency
+Public z1$, mm(12) As String * 20, cm, Dm, z2$, ddm
+Public subdirectorio$, valor$, dd(12) As Integer
+Public Dir_imptos As String, regtro As Integer
+Public arch_tr As String, tar As Integer, Direc_torio
+Public dir_obras As String, baseanual As Currency, cal_anual As Integer, baseor As Currency
+Public obra(22) As Currency, porcentaje(22) As Currency, Base_anual1 As Currency, Psub_Extra As Currency
+Public estadoDelaConexion
+
+Private Const EMPRESA_SACMAG As String = "SACMAG DE MEXICO, S.A. DE C.V."
+Private Const EMPRESA_CORDINA As String = "COORDINACION TECNICO ADMINISTRATIVA DE OBRAS, S.A. DE C.V."
+Private Const EMPRESA_SUPERVISORES As String = "SUPERVISORES TECNICOS, S.A. DE C.V."
+Private Const EMPRESA_CONSULTORES As String = "CONSULTORES EN TECNOLOGIA DE SUELOS S.A. DE C.V."
  
- Public Function EmpresaSIA(ByVal nombreEmpresa As String) As String
+Public Function EmpresaSIA(ByVal nombreEmpresa As String) As String
 
     EmpresaSIA = ""
 
-    'Respetar empresas creadas localmente
-    If Dir$("empresa_local.flag") <> "" Then Exit Function
+    nombreEmpresa = RTrim$(nombreEmpresa)
 
-    Select Case UCase$(Left$(Trim$(nombreEmpresa), 4))
-        Case "SACM"
+    If Not EmpresaAutorizadaSIA(nombreEmpresa) Then
+        Exit Function
+    End If
+
+    Select Case True
+
+        Case StrComp(nombreEmpresa, EMPRESA_SACMAG, vbBinaryCompare) = 0
             EmpresaSIA = "SACMAG"
-        Case "COOR", "CORD"
+
+        Case StrComp(nombreEmpresa, EMPRESA_CORDINA, vbBinaryCompare) = 0
             EmpresaSIA = "CORDINA"
+
+        Case StrComp(nombreEmpresa, EMPRESA_SUPERVISORES, vbBinaryCompare) = 0
+            EmpresaSIA = "SUPERVISA"
+
+        Case StrComp(nombreEmpresa, EMPRESA_CONSULTORES, vbBinaryCompare) = 0
+            EmpresaSIA = "CONSULTE"
+            
     End Select
 End Function
 
@@ -970,8 +992,8 @@ Else
   
   End Sub
   
-Public Function CalcularAntiguedad(ByVal fechaAlta As String) As Integer
-    On Error GoTo Error_Handler
+Public Function CalcularAntiguedad(ByVal fechaAlta As String, Optional ByVal usarCaptura As Boolean = True) As Integer
+On Error GoTo Error_Handler
     
     Dim dIngr As Integer, mIngr As Integer, yIngr As Integer
     Dim dCalc As Integer, mCalc As Integer, yCalc As Integer
@@ -992,17 +1014,19 @@ Public Function CalcularAntiguedad(ByVal fechaAlta As String) As Integer
     mCalc = 0
     yCalc = empresa.ao
     
-    ' Intentar obtener la fecha seleccionada en la pantalla de captura (Form8)
-    On Error Resume Next
-    If Form8.Combo1.ListIndex >= 0 Then
-        mCalc = Form8.Combo1.ListIndex + 1
-        If Form8.Option3.Value = True Then
-            dCalc = 15
-        Else
-            dCalc = 30
+    'Consultar Form8 solamente cuando corresponda
+    If usarCaptura Then
+        On Error Resume Next
+        If Form8.Combo1.ListIndex >= 0 Then
+            mCalc = Form8.Combo1.ListIndex + 1
+            If Form8.Option3.Value = True Then
+                dCalc = 15
+            Else
+                dCalc = 30
+            End If
         End If
+        On Error GoTo Error_Handler
     End If
-    On Error GoTo Error_Handler
     
     ' Si no esta cargada la pantalla o no hay seleccion valida, tomar fecha de la PC
     If mCalc <= 0 Or dCalc <= 0 Then
@@ -1027,11 +1051,11 @@ Public Function CalcularAntiguedad(ByVal fechaAlta As String) As Integer
     
     ' Regla de minimo 1 ano (para evitar anos negativos por entradas invalidas)
     If antig < 1 Then antig = 1
-    
-    CalcularAntiguedad = antig
-    
-    On Error Resume Next
+        CalcularAntiguedad = antig
+    If Not usarCaptura Then Exit Function
+On Error Resume Next
     Dim fNum As Integer
+    
     fNum = FreeFile
     Open "c:\Users\david.albino\Desktop\debug_antiguedad.txt" For Append As fNum
     Print #fNum, "FechaAlta=" & fechaAlta & " dCalc=" & dCalc & " mCalc=" & mCalc & " yCalc=" & yCalc & " antig=" & antig
@@ -1098,26 +1122,26 @@ Private Function RutaControlNomina(ByVal rutaNomina As String) As String
     RutaControlNomina = fso.BuildPath(fso.GetParentFolderName(rutaNomina), "FeCoNom.dno")
 End Function
 
-Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As String, ByRef Datos As ControlFechaNomina) As Integer
+Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As String, ByRef datos As ControlFechaNomina) As Integer
     Dim i As Long
     Dim total As Long
     Dim encontrado As Long
 
     BuscarControlNomina = -1
 
-    If LOF(canal) Mod Len(Datos) <> 0 Then Exit Function
+    If LOF(canal) Mod Len(datos) <> 0 Then Exit Function
 
-    total = LOF(canal) \ Len(Datos)
+    total = LOF(canal) \ Len(datos)
 
     For i = 1 To total
-        Get #canal, i, Datos
-        If Datos.Version <> 1 And Datos.Version <> 2 Then
+        Get #canal, i, datos
+        If datos.Version <> 1 And datos.Version <> 2 Then
             Exit Function
         End If
-        If StrComp(Trim$(Datos.Archivo), nombre, vbTextCompare) = 0 Then
-            If Datos.Tipo <> 0 And Datos.Tipo <> 1 Then Exit Function
-            If Datos.Creacion <= 0 Then Exit Function
-            If Datos.FechaLimite <= Datos.Creacion Then Exit Function
+        If StrComp(Trim$(datos.Archivo), nombre, vbTextCompare) = 0 Then
+            If datos.Tipo <> 0 And datos.Tipo <> 1 Then Exit Function
+            If datos.Creacion <= 0 Then Exit Function
+            If datos.FechaLimite <= datos.Creacion Then Exit Function
 
             'Conservar la ultima generacion registrada
             encontrado = i
@@ -1127,12 +1151,12 @@ Private Function BuscarControlNomina(ByVal canal As Integer, ByVal nombre As Str
     If encontrado = 0 Then
         BuscarControlNomina = 0
     Else
-        Get #canal, encontrado, Datos
+        Get #canal, encontrado, datos
         BuscarControlNomina = 1
     End If
 End Function
 
-Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef Datos As ControlFechaNomina) As Integer
+Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef datos As ControlFechaNomina) As Integer
 
     Dim fso As Object
     Dim rutaControl As String
@@ -1151,15 +1175,15 @@ Public Function LeerControlNomina(ByVal rutaNomina As String, ByRef Datos As Con
     End If
 
     canal = FreeFile
-    Open rutaControl For Random Access Read As #canal Len = Len(Datos)
+    Open rutaControl For Random Access Read As #canal Len = Len(datos)
     abierto = True
-    LeerControlNomina = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), Datos)
+    LeerControlNomina = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), datos)
     
     'Actualizar plazo de normales anteriores en memoria
     If LeerControlNomina = 1 Then
-        If Datos.Version = 1 And Datos.Tipo = 0 Then
-            If EsNombreNominaNormal(Datos.Archivo) Then
-                Datos.FechaLimite = DateAdd("d", 15, Datos.Creacion)
+        If datos.Version = 1 And datos.Tipo = 0 Then
+            If EsNombreNominaNormal(datos.Archivo) Then
+                datos.FechaLimite = DateAdd("d", 15, datos.Creacion)
             End If
         End If
     End If
@@ -1174,7 +1198,7 @@ ErrorControl:
     LeerControlNomina = -1
 End Function
 
-Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef Datos As ControlFechaNomina, ByRef detalleError As String) As Boolean
+Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef datos As ControlFechaNomina, ByRef detalleError As String) As Boolean
 
     Dim fso As Object
     Dim rutaControl As String
@@ -1200,7 +1224,7 @@ Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef Datos As 
     rutaControl = RutaControlNomina(rutaNomina)
     canal = FreeFile
 
-    Open rutaControl For Random Access Read Write Lock Read Write As #canal Len = Len(Datos)
+    Open rutaControl For Random Access Read Write Lock Read Write As #canal Len = Len(datos)
     
     abierto = True
     resultado = BuscarControlNomina(canal, fso.GetFileName(rutaNomina), existente)
@@ -1217,30 +1241,30 @@ Public Function RegistrarNuevaNomina(ByVal rutaNomina As String, ByRef Datos As 
     End If
 
     'Registrar una nueva generacion
-    Datos.Version = 2
-    Datos.Archivo = UCase$(fso.GetFileName(rutaNomina))
-    Datos.Creacion = Now
+    datos.Version = 2
+    datos.Archivo = UCase$(fso.GetFileName(rutaNomina))
+    datos.Creacion = Now
 
-    If EsNombreNominaNormal(Datos.Archivo) Then
-        If Datos.Tipo <> 0 Then
+    If EsNombreNominaNormal(datos.Archivo) Then
+        If datos.Tipo <> 0 Then
             detalleError = "El nombre corresponde a una nomina normal."
             GoTo Salida
         End If
 
         'Nomina normal: 15 dias naturales
-        Datos.FechaLimite = DateAdd("d", 15, Datos.Creacion)
+        datos.FechaLimite = DateAdd("d", 15, datos.Creacion)
     Else
-        If Datos.Tipo <> 1 Then
+        If datos.Tipo <> 1 Then
             detalleError = "El nombre corresponde a una nomina especial."
             GoTo Salida
         End If
 
         'Nomina especial: un anio calendario
-        Datos.FechaLimite = DateAdd("yyyy", 1, Datos.Creacion)
+        datos.FechaLimite = DateAdd("yyyy", 1, datos.Creacion)
     End If
 
     'Agregar registro sin eliminar los anteriores
-    Put #canal, (LOF(canal) \ Len(Datos)) + 1, Datos
+    Put #canal, (LOF(canal) \ Len(datos)) + 1, datos
 
     Close #canal
     abierto = False
@@ -1261,7 +1285,7 @@ End Function
 
 Public Function NominaPuedeModificarse(ByVal rutaNomina As String) As Boolean
 
-    Dim Datos As ControlFechaNomina
+    Dim datos As ControlFechaNomina
     Dim fechaActual As Date
     Dim fso As Object
     Dim esNormal As Boolean
@@ -1275,7 +1299,7 @@ Public Function NominaPuedeModificarse(ByVal rutaNomina As String) As Boolean
     If Not fso.FileExists(rutaNomina) Then Exit Function
 
     'Las nominas sin registro son historicas
-    If LeerControlNomina(rutaNomina, Datos) <> 1 Then
+    If LeerControlNomina(rutaNomina, datos) <> 1 Then
         Exit Function
     End If
 
@@ -1283,25 +1307,25 @@ Public Function NominaPuedeModificarse(ByVal rutaNomina As String) As Boolean
 
     If esNormal Then
         'Validar tipo registrado
-        If Datos.Tipo <> 0 Then Exit Function
+        If datos.Tipo <> 0 Then Exit Function
 
         'Normales registradas con ambas versiones
-        If Datos.Version <> 1 And Datos.Version <> 2 Then
+        If datos.Version <> 1 And datos.Version <> 2 Then
             Exit Function
         End If
     Else
         'Validar tipo registrado
-        If Datos.Tipo <> 1 Then Exit Function
+        If datos.Tipo <> 1 Then Exit Function
 
         'Especiales anteriores: solo consulta
-        If Datos.Version <> 2 Then Exit Function
+        If datos.Version <> 2 Then Exit Function
     End If
 
     'Conservar proteccion del ejercicio fiscal
-    If Datos.Anio <> empresa.ao Then Exit Function
+    If datos.anio <> empresa.ao Then Exit Function
     fechaActual = Now
-    If fechaActual < Datos.Creacion Then Exit Function
-    If fechaActual > Datos.FechaLimite Then Exit Function
+    If fechaActual < datos.Creacion Then Exit Function
+    If fechaActual > datos.FechaLimite Then Exit Function
     NominaPuedeModificarse = True
 Salida:
 
@@ -1415,7 +1439,7 @@ Salida:
         MsgBox mensaje, vbInformation, "SIA"
     End If
 End Function
-Public Function RegistroCoincideSIA(ByVal id As Long, ByVal RFC As String, ByVal curp As String) As Boolean
+Public Function RegistroCoincideSIA(ByVal id As Long, ByVal rfc As String, ByVal curp As String) As Boolean
     Dim fp As Integer
     Dim fo As Integer
 
@@ -1442,7 +1466,7 @@ Public Function RegistroCoincideSIA(ByVal id As Long, ByVal RFC As String, ByVal
         End If
     End If
 
-    RegistroCoincideSIA = IdentidadPersonalCoincide(p.RFC, o.curp, RFC, curp)
+    RegistroCoincideSIA = IdentidadPersonalCoincide(p.rfc, o.curp, rfc, curp)
 
 Salida:
     On Error Resume Next
@@ -1486,17 +1510,692 @@ Public Function RutaSincronizacionValida() As Boolean
 
     Get #canal, registros, datosEmpresa
 
-    If StrComp(Trim$(Replace(datosEmpresa.name, vbNullChar, "")), Trim$(Replace(emp, vbNullChar, "")), vbTextCompare) <> 0 Then GoTo Salida
+    'La razon social del archivo debe coincidir exactamente con la empresa activa.
+    If StrComp(RTrim$(datosEmpresa.name), RTrim$(emp), vbBinaryCompare) <> 0 Then
+        GoTo Salida
+    End If
+    
+    'Comprobar autorizacion de la empresa del directorio
+    If Not EmpresaAutorizadaSIA(datosEmpresa.name) Then
+        GoTo Salida
+    End If
+    
+    'Comprobar que ambas razones sociales correspondan a la misma clave SQL autorizada.
     If EmpresaSIA(datosEmpresa.name) <> EmpresaSIA(emp) Then
         GoTo Salida
     End If
-
     RutaSincronizacionValida = True
 
 Salida:
-
     On Error Resume Next
-
     If canal > 0 Then Close #canal
+End Function
+
+Public Function ImporteVisor(ByVal valor As String) As Currency
+
+    ImporteVisor = 0
+
+    If Trim$(valor) = "" Then Exit Function
+
+    If Not IsNumeric(valor) Then
+
+        Err.Raise vbObjectError + 900, , _
+                  "Importe invalido en la nomina consultada."
+
+    End If
+
+    ImporteVisor = CCur(valor)
 
 End Function
+
+
+Public Function ExisteCMPVisor(ByVal id As Long) As Boolean
+
+    ExisteCMPVisor = False
+
+    If Not VisorTieneCMP Then Exit Function
+    If id < 1 Then Exit Function
+
+    ExisteCMPVisor = (id <= LOF(14) \ Len(nom_com))
+
+End Function
+
+
+Public Sub ExigirRegistroSalida( _
+    ByVal canal As Integer, _
+    ByVal id As Long, _
+    ByVal ancho As Long, _
+    ByVal Archivo As String)
+
+    If id < 1 Or id > LOF(canal) \ ancho Then
+
+        Err.Raise vbObjectError + 901, , _
+                  "Falta el registro " & id & " en " & Archivo
+
+    End If
+
+End Sub
+
+Public Function FechaSalidaValida(ByVal texto As String, ByRef resultado As Date) As Boolean
+
+    On Error GoTo Salida
+    FechaSalidaValida = False
+    texto = Trim$(texto)
+
+    If Not (texto Like "##/##/####") Then Exit Function
+    resultado = DateSerial(CInt(Right$(texto, 4)), CInt(Mid$(texto, 4, 2)), CInt(Left$(texto, 2)))
+
+    If Format$(resultado, "dd\/mm\/yyyy") <> texto Then
+        Exit Function
+    End If
+    
+    FechaSalidaValida = True
+
+Salida:
+
+End Function
+
+Public Function TextoFicha(ByVal valor As String) As String
+    TextoFicha = Trim$(Replace(valor, vbNullChar, ""))
+End Function
+
+Public Function CampoNumericoFicha(ByVal campo As Integer) As Boolean
+    Select Case campo
+        Case 9, 10, 11, 13, 14, 16
+            CampoNumericoFicha = True
+    End Select
+End Function
+
+Public Function EntradaFichaValida(ByVal valor As String, ByVal campo As Integer) As Boolean
+
+    Dim i As Long
+    Dim caracter As String
+    Dim puntos As Integer
+
+    EntradaFichaValida = False
+
+    For i = 1 To Len(valor)
+        caracter = Mid$(valor, i, 1)
+        Select Case campo
+            Case 1, 2
+                'Fechas: dd/mm/aaaa
+                If i > 10 Then Exit Function
+                Select Case i
+                    Case 3, 6
+                        If caracter <> "/" Then Exit Function
+                    Case Else
+                        If Not (caracter Like "#") Then Exit Function
+                End Select
+
+            Case 3
+                'RFC
+                If InStr(1, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" & "Ñ&", UCase$(caracter)) = 0 Then Exit Function
+
+            Case 4
+                'CURP
+                If InStr(1, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Ñ", UCase$(caracter)) = 0 Then Exit Function
+
+            Case 5, 6, 7
+                'Nombre y apellidos
+                If InStr(1, "ABCDEFGHIJKLMNOPQRSTUVWXYZÁÉÍÓÚÜÑ '-", UCase$(caracter)) = 0 Then Exit Function
+
+            Case 8, 13, 14, 16
+                'Campos numericos enteros
+                If Not (caracter Like "#") Then Exit Function
+
+            Case 9, 10, 11
+                'Importes con un solo punto decimal
+                If caracter = "." Then
+                    puntos = puntos + 1
+                    If puntos > 1 Then Exit Function
+                Else
+                    If Not (caracter Like "#") Then Exit Function
+                End If
+        End Select
+    Next i
+    EntradaFichaValida = True
+End Function
+
+Public Function FechaPersonalCorrecta(ByVal valor As String) As Boolean
+
+    Dim fecha As Date
+    Dim dia As Integer
+    Dim Mes As Integer
+    Dim anio As Integer
+
+    On Error GoTo Salida
+
+    FechaPersonalCorrecta = False
+
+    valor = TextoFicha(valor)
+
+    'Permitir fechas vacias
+    If valor = "" Then
+        FechaPersonalCorrecta = True
+        Exit Function
+    End If
+
+    If Not (valor Like "##/##/####") Then Exit Function
+
+    dia = CInt(Left$(valor, 2))
+    Mes = CInt(Mid$(valor, 4, 2))
+    anio = CInt(Right$(valor, 4))
+
+    If anio < 100 Then Exit Function
+
+    fecha = DateSerial(anio, Mes, dia)
+
+    FechaPersonalCorrecta = (Day(fecha) = dia And Month(fecha) = Mes And Year(fecha) = anio)
+Salida:
+
+End Function
+
+Public Sub FiltrarTeclaFicha(ByVal caja As TextBox, ByRef KeyAscii As Integer, ByVal campo As Integer)
+    Dim propuesta As String
+
+    'Permitir Enter, Escape, Backspace y atajos
+    If KeyAscii < 32 Then Exit Sub
+
+    propuesta = Left$(caja.Text, caja.SelStart) & Chr$(KeyAscii) & Mid$(caja.Text, caja.SelStart + caja.SelLength + 1)
+
+    If Not EntradaFichaValida(propuesta, campo) Then
+        KeyAscii = 0
+    End If
+End Sub
+
+Public Function NumeroFicha(ByVal valor As String, ByVal campo As Integer) As Currency
+
+    Dim numero As Currency
+
+    valor = Trim$(valor)
+    
+    'Permitir campos numericos vacios
+    If valor = "" Then
+        NumeroFicha = 0
+        Exit Function
+    End If
+    
+    'Un punto sin cantidad no es un numero valido
+    If valor = "." Then
+        Err.Raise vbObjectError + 950, , "El valor numerico no es valido."
+    End If
+
+    If Not EntradaFichaValida(valor, campo) Then
+        Err.Raise vbObjectError + 951, , "El valor numerico no es valido."
+    End If
+
+    If InStr(valor, ".") > 0 Then
+        If Len(valor) - InStr(valor, ".") > 4 Then
+            Err.Raise vbObjectError + 952, , "Se permiten hasta cuatro decimales."
+        End If
+    End If
+
+    numero = CCur(Val(valor))
+
+    Select Case campo
+        Case 13
+            If numero > 32767 Then
+                Err.Raise vbObjectError + 953, , "El numero de obra no es valido."
+            End If
+        Case 14
+            If numero > 100 Then
+                Err.Raise vbObjectError + 954, , "El porcentaje no puede superar 100."
+            End If
+    End Select
+    NumeroFicha = numero
+End Function
+
+Private Function ValorCampoFicha(ByVal campo As Integer, ByRef p As per, ByRef o As OtrasCh, ByRef m As ob) As String
+    Select Case campo
+        Case 1
+            ValorCampoFicha = TextoFicha(p.fal)
+        Case 2
+            ValorCampoFicha = TextoFicha(p.fab)
+        Case 3
+            ValorCampoFicha = TextoFicha(p.rfc)
+        Case 4
+            ValorCampoFicha = TextoFicha(o.curp)
+        Case 5
+            ValorCampoFicha = TextoFicha(p.nom)
+        Case 6
+            ValorCampoFicha = TextoFicha(p.ape1)
+        Case 7
+            ValorCampoFicha = TextoFicha(p.ape2)
+        Case 8
+            ValorCampoFicha = Replace(TextoFicha(p.imss), "-", "")
+        Case 9
+            ValorCampoFicha = CStr(p.ingr)
+        Case 10
+            ValorCampoFicha = CStr(p.viat)
+        Case 11
+            ValorCampoFicha = CStr(p.otras)
+        Case 13
+            ValorCampoFicha = CStr(m.O_1)
+        Case 14
+            ValorCampoFicha = CStr(m.por_1)
+    End Select
+End Function
+
+Public Sub GuardarCamposPersonal(ByVal id As Long, ByRef originales() As String, ByRef nuevos() As String, ByRef cambios() As Boolean, ByVal nombreEsperado As String, Optional ByVal recalcularSDI As Boolean = False)
+
+    Dim fp As Integer
+    Dim fo As Integer
+    Dim fm As Integer
+
+    Dim p As per
+    Dim o As OtrasCh
+    Dim m As ob
+
+    Dim pRevision As per
+    Dim oRevision As OtrasCh
+
+    Dim editarPersonal As Boolean
+    Dim editarOtros As Boolean
+    Dim editarMaestro As Boolean
+
+    Dim bloqueoP As Boolean
+    Dim bloqueoO As Boolean
+    Dim bloqueoM As Boolean
+    Dim bloqueoMaestroCompleto As Boolean
+    Dim totalMaestro As Long
+    
+    Dim totalPersonal As Long
+    Dim registro As Long
+    Dim i As Integer
+
+    Dim nombreActual As String
+    Dim valor As String
+    Dim etapa As String
+
+    Dim numeroError As Long
+    Dim descripcionError As String
+    
+    Dim actualizarSDI As Boolean
+
+    On Error GoTo ErrorGuardar
+
+    If id < 1 Then
+        Err.Raise vbObjectError + 960, , "El identificador no es valido."
+    End If
+
+    'Determinar exclusivamente los archivos modificados
+    For i = 1 To 14
+        If cambios(i) Then
+            Select Case i
+                Case 1, 2, 3, 5, 6, 7, 8, 9, 10, 11
+                    editarPersonal = True
+                Case 4
+                    editarOtros = True
+                Case 13, 14
+                    editarMaestro = True
+                Case Else
+                    Err.Raise vbObjectError + 961, , "El campo no permite modificaciones."
+            End Select
+        End If
+    Next i
+
+    If Not editarPersonal And Not editarOtros And Not editarMaestro Then Exit Sub
+    
+    actualizarSDI = False
+
+    If recalcularSDI Then
+        actualizarSDI = (cambios(1) Or cambios(9) Or cambios(10) Or cambios(11))
+    End If
+
+    'Validar exclusivamente los campos modificados
+    etapa = "Validacion de campos"
+
+    For i = 1 To 14
+        If cambios(i) Then
+            nuevos(i) = TextoFicha(nuevos(i))
+            If Not EntradaFichaValida(nuevos(i), i) Then
+                Err.Raise vbObjectError + 962, , "Caracteres invalidos en el campo " & i
+            End If
+            Select Case i
+                Case 1, 2
+                    If Not FechaPersonalCorrecta(nuevos(i)) Then
+                        If i = 1 Then
+                            Err.Raise vbObjectError + 963, , "La fecha de alta no es valida."
+                        Else
+                            Err.Raise vbObjectError + 964, , "La fecha de baja no es valida."
+                        End If
+                    End If
+                Case 9, 10, 11, 13, 14
+                    Call NumeroFicha(nuevos(i), i)
+                Case 3, 4, 5, 6, 7
+                    nuevos(i) = UCase$(nuevos(i))
+            End Select
+        End If
+    Next i
+
+    'Abrir el registro principal
+    etapa = "personal.dno"
+    totalPersonal = CantidadRegistrosLocal("personal.dno", Len(p))
+    
+    If id > totalPersonal Then
+        Err.Raise vbObjectError + 965, , "El empleado no existe en el archivo de personal."
+    End If
+
+    fp = FreeFile
+
+    If editarPersonal Then
+        Open "personal.dno" For Random Access Read Write Shared As #fp Len = Len(p)
+    Else
+        Open "personal.dno" For Random Access Read Shared As #fp Len = Len(p)
+    End If
+
+    'Bloquear solo el registro seleccionado
+    'Si cambia RFC, proteger tambien la revision de duplicados
+    If cambios(3) Then
+        Lock #fp
+    Else
+        Lock #fp, id
+    End If
+
+    bloqueoP = True
+
+    If LOF(fp) Mod Len(p) <> 0 Or id > LOF(fp) \ Len(p) Then
+        Err.Raise vbObjectError + 966, , "El archivo de personal ha cambiado."
+    End If
+
+    totalPersonal = LOF(fp) \ Len(p)
+
+    Get #fp, id, p
+
+    'Comprobar la identidad del empleado
+    nombreActual = Trim$(TextoFicha(p.ape1) & " " & TextoFicha(p.ape2) & " " & TextoFicha(p.nom))
+
+    If StrComp(nombreActual, nombreEsperado, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 967, , "El empleado ya no coincide con el registro cargado."
+    End If
+
+        'Abrir PerOtre solamente si cambia CURP
+    If editarOtros Then
+
+        etapa = "PerOtre.dno"
+
+        'Validar estructura del archivo existente
+        Call CantidadRegistrosLocal("PerOtre.dno", Len(o))
+
+        fo = FreeFile
+
+        Open "PerOtre.dno" For Random Access Read Write Shared As #fo Len = Len(o)
+
+        Lock #fo
+
+        bloqueoO = True
+
+        If LOF(fo) Mod Len(o) <> 0 Then
+            Err.Raise vbObjectError + 969, , "El archivo complementario contiene registros incompletos."
+        End If
+
+        If id <= LOF(fo) \ Len(o) Then
+            'Recuperar informacion complementaria existente
+            Get #fo, id, o
+        Else
+            'Comprobar que originalmente no existia CURP
+            If TextoFicha(originales(4)) <> "" Then
+                Err.Raise vbObjectError + 968, , "El registro complementario original ya no esta disponible."
+            End If
+            'La estructura local o permanece vacia. Se guardara posteriormente en el ID correspondiente.
+        End If
+    End If
+
+       'Abrir maestro solamente si cambia obra o porcentaje
+    If editarMaestro Then
+        etapa = "maestro.dno"
+        
+        'Validar estructura del archivo existente
+        totalMaestro = CantidadRegistrosLocal("maestro.dno", Len(m))
+
+        fm = FreeFile
+
+        Open "maestro.dno" For Random Access Read Write Shared As #fm Len = Len(m)
+
+        totalMaestro = LOF(fm) \ Len(m)
+
+        If id <= totalMaestro Then
+            'Bloquear solamente el registro existente
+            Lock #fm, id
+        Else
+            'Proteger el archivo durante su ampliacion
+            Lock #fm
+
+            bloqueoMaestroCompleto = True
+        End If
+
+        bloqueoM = True
+
+        If LOF(fm) Mod Len(m) <> 0 Then
+            Err.Raise vbObjectError + 971, , "El archivo maestro contiene registros incompletos."
+        End If
+
+        totalMaestro = LOF(fm) \ Len(m)
+
+        If id <= totalMaestro Then
+            'Recuperar la distribucion existente
+            Get #fm, id, m
+        Else
+            If Not bloqueoMaestroCompleto Then
+                Err.Raise vbObjectError + 970, , "El archivo maestro ha cambiado. Intente nuevamente."
+            End If
+
+            'Comprobar que originalmente no existia distribucion
+            If Not ValoresFichaIguales(originales(13), "0", 13) Or Not ValoresFichaIguales(originales(14), "0", 14) Then
+                Err.Raise vbObjectError + 971, , "La distribucion original ya no esta disponible."
+            End If
+            'La estructura local m permanece vacia. Se guardara posteriormente en el ID correspondiente.
+        End If
+    End If
+
+    'Comprobar que los campos modificados no cambiaron desde que se recupero la ficha
+    etapa = "Verificacion del registro original"
+    
+    For i = 1 To 14
+        If cambios(i) Then
+            valor = ValorCampoFicha(i, p, o, m)
+            If Not ValoresFichaIguales(originales(i), valor, i) Then
+                Err.Raise vbObjectError + 972, , "El registro fue actualizado por otro proceso. Vuelva a cargar el empleado."
+            End If
+        End If
+    Next i
+    
+    If actualizarSDI Then
+        If Not ValoresFichaIguales(originales(1), CStr(p.fal), 1) Or Not ValoresFichaIguales(originales(9), CStr(p.ingr), 9) Or Not ValoresFichaIguales(originales(10), CStr(p.viat), 10) Or _
+           Not ValoresFichaIguales(originales(11), CStr(p.otras), 11) Or CCur(originales(12)) <> p.integrado Then
+            Err.Raise vbObjectError + 972, , "Los datos salariales fueron actualizados por otro proceso. Vuelva a cargar el empleado."
+        End If
+    End If
+
+    'Verificar RFC solo cuando se modifica
+    If cambios(3) And nuevos(3) <> "" Then
+
+        etapa = "Validacion de RFC"
+
+        For registro = 1 To totalPersonal
+            If registro <> id Then
+                Get #fp, registro, pRevision
+                If StrComp(TextoFicha(pRevision.rfc), nuevos(3), vbTextCompare) = 0 Then
+                    Err.Raise vbObjectError + 973, , "El RFC pertenece a otro empleado."
+                End If
+            End If
+        Next registro
+    End If
+
+    'Verificar CURP solo cuando se modifica
+    If cambios(4) And nuevos(4) <> "" Then
+        etapa = "Validacion de CURP"
+        For registro = 1 To LOF(fo) \ Len(oRevision)
+            If registro <> id Then
+                Get #fo, registro, oRevision
+                If StrComp(TextoFicha(oRevision.curp), nuevos(4), vbTextCompare) = 0 Then
+                    Err.Raise vbObjectError + 974, , "La CURP pertenece a otro empleado."
+                End If
+            End If
+        Next registro
+    End If
+
+    'Asignar UNICAMENTE los campos modificados
+    etapa = "Preparacion de cambios"
+    
+    For i = 1 To 14
+        If cambios(i) Then
+            valor = nuevos(i)
+            Select Case i
+                Case 1
+                    If Len(valor) > Len(p.fal) Then GoTo LongitudError
+                    p.fal = valor
+                Case 2
+                    If Len(valor) > Len(p.fab) Then GoTo LongitudError
+                    p.fab = valor
+                Case 3
+                    If Len(valor) > Len(p.rfc) Then GoTo LongitudError
+                    p.rfc = valor
+                Case 4
+                    If Len(valor) > Len(o.curp) Then GoTo LongitudError
+                    o.curp = valor
+                Case 5
+                    If Len(valor) > Len(p.nom) Then GoTo LongitudError
+                    p.nom = valor
+                Case 6
+                    If Len(valor) > Len(p.ape1) Then GoTo LongitudError
+                    p.ape1 = valor
+                Case 7
+                    If Len(valor) > Len(p.ape2) Then GoTo LongitudError
+                    p.ape2 = valor
+                Case 8
+                    If Len(valor) > Len(p.imss) Then GoTo LongitudError
+                    p.imss = valor
+                Case 9
+                    p.ingr = NumeroFicha(valor, i)
+                Case 10
+                    p.viat = NumeroFicha(valor, i)
+                Case 11
+                    p.otras = NumeroFicha(valor, i)
+                Case 13
+                    m.O_1 = CInt(NumeroFicha(valor, i))
+                Case 14
+                    m.por_1 = CInt(NumeroFicha(valor, i))
+            End Select
+        End If
+    Next i
+
+    'Actualizar SDI con los importes definitivos
+    If actualizarSDI Then
+        etapa = "Calculo de salario diario integrado"
+        p.integrado = CalcularSDIPersonal(TextoFicha(p.fal), p.ingr, p.viat, p.otras)
+        nuevos(12) = CStr(p.integrado)
+    End If
+    
+    'Guardar exclusivamente los archivos modificados
+    If editarPersonal Then
+        etapa = "Escritura de personal.dno"
+        Put #fp, id, p
+    End If
+
+    If editarOtros Then
+        etapa = "Escritura de PerOtre.dno"
+        Put #fo, id, o
+    End If
+    If editarMaestro Then
+        etapa = "Escritura de maestro.dno"
+        Put #fm, id, m
+    End If
+    
+    For i = 1 To 14
+        If cambios(i) Then
+            nuevos(i) = ValorCampoFicha(i, p, o, m)
+        End If
+    Next i
+    GoTo Salida
+
+LongitudError:
+    Err.Raise vbObjectError + 975, , "El dato supera la longitud permitida en el campo " & i
+
+ErrorGuardar:
+    numeroError = Err.Number
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+        If bloqueoM Then
+        If bloqueoMaestroCompleto Then
+            Unlock #fm
+        Else
+            Unlock #fm, id
+        End If
+    End If
+    
+    If bloqueoO Then Unlock #fo
+
+    If bloqueoP Then
+        If cambios(3) Then
+            Unlock #fp
+        Else
+            Unlock #fp, id
+        End If
+    End If
+
+    If fm > 0 Then Close #fm
+    If fo > 0 Then Close #fo
+    If fp > 0 Then Close #fp
+
+    On Error GoTo 0
+
+    If numeroError <> 0 Then
+        Err.Raise numeroError, "GuardarCamposPersonal", descripcionError & vbCrLf & "Operacion: " & etapa & vbCrLf & "Registro: " & id & vbCrLf & "Error: " & numeroError
+    End If
+End Sub
+
+Private Function ValoresFichaIguales(ByVal anterior As String, ByVal actual As String, ByVal campo As Integer) As Boolean
+
+    anterior = TextoFicha(anterior)
+    actual = TextoFicha(actual)
+    If CampoNumericoFicha(campo) Then
+        If IsNumeric(anterior) And IsNumeric(actual) Then
+            ValoresFichaIguales = (CCur(anterior) = CCur(actual))
+            Exit Function
+        End If
+    End If
+    ValoresFichaIguales = (StrComp(anterior, actual, vbBinaryCompare) = 0)
+End Function
+
+Public Function EmpresaAutorizadaSIA(ByVal nombreEmpresa As String) As Boolean
+
+    EmpresaAutorizadaSIA = False
+
+    nombreEmpresa = RTrim$(nombreEmpresa)
+    
+    If StrComp(nombreEmpresa, EMPRESA_SACMAG, vbBinaryCompare) = 0 Then GoTo Autorizada
+    If StrComp(nombreEmpresa, EMPRESA_CORDINA, vbBinaryCompare) = 0 Then GoTo Autorizada
+    If StrComp(nombreEmpresa, EMPRESA_SUPERVISORES, vbBinaryCompare) = 0 Then GoTo Autorizada
+    If StrComp(nombreEmpresa, EMPRESA_CONSULTORES, vbBinaryCompare) = 0 Then GoTo Autorizada
+    
+    Exit Function
+
+Autorizada:
+    EmpresaAutorizadaSIA = True
+
+End Function
+
+Public Function CalcularSDIPersonal(ByVal fechaAlta As String, ByVal sueldo As Currency, ByVal ofDiarios As Currency, ByVal otrosDiarios As Currency) As Currency
+
+    Dim antiguedad As Integer
+    Dim facto As Double
+    Dim totalIngr As Currency
+    Dim resultado As Currency
+
+    antiguedad = CalcularAntiguedad(fechaAlta, False)
+    facto = 0
+    totalIngr = sueldo + ofDiarios + otrosDiarios
+    factor antiguedad, facto
+    resultado = CCur(totalIngr * facto)
+
+    If resultado > (25 * empresa.sm) Then
+        resultado = 25 * empresa.sm
+    End If
+
+    CalcularSDIPersonal = resultado
+
+End Function
+

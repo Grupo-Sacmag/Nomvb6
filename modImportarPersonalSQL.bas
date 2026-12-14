@@ -2,6 +2,7 @@ Attribute VB_Name = "Module5"
 Option Explicit
 
 Private Const MAX_ID_IMPORTACION As Long = 32767
+Private mAltasSIASesion As Object
 
 Private Function TextoSQL(ByVal rs As ADODB.Recordset, ByVal nombre As String) As String
     Dim v As Variant
@@ -70,7 +71,7 @@ Private Function CoincideIdentidad(ByVal rs As ADODB.Recordset) As Boolean
     End If
 
     'RFC
-    valorLocal = Comparable(personal.RFC)
+    valorLocal = Comparable(personal.rfc)
     valorSQL = Comparable(TextoSQL(rs, "rfc"))
     If Len(valorLocal) > 0 And Len(valorSQL) > 0 Then
         If valorLocal <> valorSQL Then Exit Function
@@ -88,7 +89,7 @@ Private Function CoincideIdentidad(ByVal rs As ADODB.Recordset) As Boolean
     If Len(TextoLocal(personal.nom)) = 0 And _
        Len(TextoLocal(personal.ape1)) = 0 And _
        Len(TextoLocal(personal.ape2)) = 0 And _
-       Len(TextoLocal(personal.RFC)) = 0 And _
+       Len(TextoLocal(personal.rfc)) = 0 And _
        Len(TextoLocal(Otros_Rgtros.curp)) = 0 Then
 
         If Len(TextoLocal(personal.fal)) > 0 Or _
@@ -153,10 +154,10 @@ End Function
 'Permite verificar la copia temporal inmediatamente despues del Put.
 Private Function FirmaRegistroActual() As String
     FirmaRegistroActual = _
-        FirmaCampo(personal.nom) & FirmaCampo(personal.RFC) & _
-        FirmaCampo(Otros_Rgtros.curp) & FirmaCampo(Empleado_1.Direccion) & _
-        FirmaCampo(Empleado_1.Colonia) & FirmaCampo(Empleado_1.Ciudad) & _
-        FirmaCampo(Empleado_1.Estado) & FirmaCampo(Empleado_1.Delegacion) & _
+        FirmaCampo(personal.nom) & FirmaCampo(personal.rfc) & _
+        FirmaCampo(Otros_Rgtros.curp) & FirmaCampo(Empleado_1.direccion) & _
+        FirmaCampo(Empleado_1.colonia) & FirmaCampo(Empleado_1.ciudad) & _
+        FirmaCampo(Empleado_1.estado) & FirmaCampo(Empleado_1.delegacion) & _
         FirmaCampo(Empleado_1.Cpostal) & FirmaCampo(Empleado_1.correo) & _
         FirmaCampo(personal.ape1) & FirmaCampo(personal.ape2)
 End Function
@@ -245,6 +246,7 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
     Dim errorN As Long, errorTexto As String
     Dim sNombre As String, sApe1 As String, sApe2 As String, sRFC As String
     Dim firmasEsperadas() As String
+    Dim altasSesion() As String
     Dim etapaImportacion As String
     Dim primeraFirmaSQL() As String
     Dim conflictoSQL() As Boolean
@@ -378,6 +380,8 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
     
     'Guardar las firmas de los registros que se modifiquen.
     ReDim firmasEsperadas(1 To maxID)
+    
+    ReDim altasSesion(1 To maxID)
 
     'Se prepara TODO sobre copias temporales; nunca directamente
     'sobre los archivos locales originales.
@@ -483,10 +487,10 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         Debug.Print "Nombre SQL, longitud: " & Len(TextoSQL(rs, "nombre"))
         Debug.Print "Apellido P SQL, longitud: " & Len(TextoSQL(rs, "apellidoP"))
         Debug.Print "Apellido M SQL, longitud: " & Len(TextoSQL(rs, "apellidoM"))
-        Debug.Print "Direccion local, longitud: " & Len(TextoLocal(Empleado_1.Direccion))
+        Debug.Print "Direccion local, longitud: " & Len(TextoLocal(Empleado_1.direccion))
         Debug.Print "Direccion SQL, longitud: " & Len(TextoSQL(rs, "nombreDeVialidad"))
         Debug.Print "Colonia SQL, longitud: " & Len(TextoSQL(rs, "nombreColonia"))
-        Debug.Print "Colonia local, longitud: " & Len(TextoLocal(Empleado_1.Colonia))
+        Debug.Print "Colonia local, longitud: " & Len(TextoLocal(Empleado_1.colonia))
         Debug.Print "Correo SQL, longitud: " & Len(TextoSQL(rs, "correoElectronico"))
         Debug.Print "Correo local, longitud: " & Len(TextoLocal(Empleado_1.correo))
         Debug.Print "====================================="
@@ -523,7 +527,7 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
             End If
         End If
         
-        habiaPersona = (Len(TextoLocal(personal.nom)) > 0 Or Len(TextoLocal(personal.ape1)) > 0 Or Len(TextoLocal(personal.ape2)) > 0 Or Len(TextoLocal(personal.RFC)) > 0)
+        habiaPersona = (Len(TextoLocal(personal.nom)) > 0 Or Len(TextoLocal(personal.ape1)) > 0 Or Len(TextoLocal(personal.ape2)) > 0 Or Len(TextoLocal(personal.rfc)) > 0)
 
         'Proteger posiciones auxiliares de altas nuevas
         If Not habiaPersona Then
@@ -553,7 +557,7 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         'En un empleado existente, DatoNuevo validara cada campo faltante individualmente sin impedir que se complete la direccion o el correo.
         
         If Not habiaPersona Then
-            If Len(sApe1) > Len(personal.ape1) Or Len(sApe2) > Len(personal.ape2) Or Len(sRFC) > Len(personal.RFC) Or Len(TextoSQL(rs, "curp")) > Len(Otros_Rgtros.curp) Then
+            If Len(sApe1) > Len(personal.ape1) Or Len(sApe2) > Len(personal.ape2) Or Len(sRFC) > Len(personal.rfc) Or Len(TextoSQL(rs, "curp")) > Len(Otros_Rgtros.curp) Then
                 omitidos = omitidos + 1
                 Debug.Print "ID " & id & ": identidad nueva excede el ancho del archivo local."
                 GoTo Siguiente
@@ -566,14 +570,14 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         personal.nom = DatoNuevo(personal.nom, sNombre, Len(personal.nom), id, "nombre")
         personal.ape1 = DatoNuevo(personal.ape1, sApe1, Len(personal.ape1), id, "apellidoP")
         personal.ape2 = DatoNuevo(personal.ape2, sApe2, Len(personal.ape2), id, "apellidoM")
-        personal.RFC = DatoNuevo(personal.RFC, sRFC, Len(personal.RFC), id, "rfc")
+        personal.rfc = DatoNuevo(personal.rfc, sRFC, Len(personal.rfc), id, "rfc")
         Otros_Rgtros.curp = DatoNuevo(Otros_Rgtros.curp, TextoSQL(rs, "curp"), Len(Otros_Rgtros.curp), id, "curp")
 
-        Empleado_1.Direccion = DatoNuevo(Empleado_1.Direccion, TextoSQL(rs, "nombreDeVialidad"), Len(Empleado_1.Direccion), id, "Direccion")
-        Empleado_1.Colonia = DatoNuevo(Empleado_1.Colonia, TextoSQL(rs, "nombreColonia"), Len(Empleado_1.Colonia), id, "Colonia")
-        Empleado_1.Ciudad = DatoNuevo(Empleado_1.Ciudad, TextoSQL(rs, "nombreLocalidad"), Len(Empleado_1.Ciudad), id, "Ciudad")
-        Empleado_1.Estado = DatoNuevo(Empleado_1.Estado, TextoSQL(rs, "entidadFederativa"), Len(Empleado_1.Estado), id, "Estado")
-        Empleado_1.Delegacion = DatoNuevo(Empleado_1.Delegacion, TextoSQL(rs, "nombreMunicipio"), Len(Empleado_1.Delegacion), id, "Delegacion")
+        Empleado_1.direccion = DatoNuevo(Empleado_1.direccion, TextoSQL(rs, "nombreDeVialidad"), Len(Empleado_1.direccion), id, "Direccion")
+        Empleado_1.colonia = DatoNuevo(Empleado_1.colonia, TextoSQL(rs, "nombreColonia"), Len(Empleado_1.colonia), id, "Colonia")
+        Empleado_1.ciudad = DatoNuevo(Empleado_1.ciudad, TextoSQL(rs, "nombreLocalidad"), Len(Empleado_1.ciudad), id, "Ciudad")
+        Empleado_1.estado = DatoNuevo(Empleado_1.estado, TextoSQL(rs, "entidadFederativa"), Len(Empleado_1.estado), id, "Estado")
+        Empleado_1.delegacion = DatoNuevo(Empleado_1.delegacion, TextoSQL(rs, "nombreMunicipio"), Len(Empleado_1.delegacion), id, "Delegacion")
         Empleado_1.Cpostal = DatoNuevo(Empleado_1.Cpostal, TextoSQL(rs, "cp"), Len(Empleado_1.Cpostal), id, "Cpostal")
         Empleado_1.correo = DatoNuevo(Empleado_1.correo, TextoSQL(rs, "correoElectronico"), Len(Empleado_1.correo), id, "correo")
 
@@ -611,8 +615,11 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
                 completados = completados + 1
             Else
                 nuevos = nuevos + 1
+                altasSesion(id) = Trim$(TextoLocal(personal.nom) & " " & TextoLocal(personal.ape1) & " " & TextoLocal(personal.ape2))
             End If
+            
             Debug.Print "ID " & id & IIf(habiaPersona, ": datos faltantes agregados.", ": alta local desde SQL.")
+            
         End If
 Siguiente:
         rs.MoveNext
@@ -732,9 +739,16 @@ Siguiente:
 
     On Error Resume Next
     For i = 1 To 6
-        If desplazado(i) And Dir$(antiguos(i)) <> "" Then Kill antiguos(i)
+        If desplazado(i) And Dir$(antiguos(i)) <> "" Then
+            Kill antiguos(i)
+        End If
     Next i
+    
+    'Identificar altas nuevas publicadas correctamente
+    RegistrarAltasSIASesion altasSesion, maxID
+    
     On Error GoTo ErrorImportacion
+
     Debug.Print "Sincronizacion local: " & nuevos & " nuevos; " & completados & " completados; " & omitidos & " omitidos."
     GoTo Salida
 
@@ -817,4 +831,35 @@ ArchivoOcupado:
 
 End Sub
 
+Private Function ClaveAltaSIA(ByVal id As Long) As String
+    ClaveAltaSIA = UCase$(CurDir$) & "|" & CStr(id)
+End Function
 
+Public Function EsAltaSIAEnSesion(ByVal id As Long, ByVal nombre As String) As Boolean
+
+    Dim clave As String
+
+    EsAltaSIAEnSesion = False
+
+    If mAltasSIASesion Is Nothing Then Exit Function
+
+    clave = ClaveAltaSIA(id)
+    
+    If mAltasSIASesion.Exists(clave) Then
+        EsAltaSIAEnSesion = (StrComp(CStr(mAltasSIASesion.Item(clave)), nombre, vbTextCompare) = 0)
+    End If
+End Function
+
+Private Sub RegistrarAltasSIASesion(ByRef altas() As String, ByVal maxID As Long)
+
+    Dim id As Long
+
+    If mAltasSIASesion Is Nothing Then
+        Set mAltasSIASesion = CreateObject("Scripting.Dictionary")
+    End If
+    For id = 1 To maxID
+        If altas(id) <> "" Then
+            mAltasSIASesion.Item(ClaveAltaSIA(id)) = altas(id)
+        End If
+    Next id
+End Sub

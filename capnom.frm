@@ -7,7 +7,7 @@ Begin VB.Form Form8
    ClientHeight    =   7995
    ClientLeft      =   7680
    ClientTop       =   2640
-   ClientWidth     =   11865
+   ClientWidth     =   12015
    BeginProperty Font 
       Name            =   "Verdana"
       Size            =   9.75
@@ -20,7 +20,7 @@ Begin VB.Form Form8
    Icon            =   "capnom.frx":0000
    LinkTopic       =   "Form8"
    ScaleHeight     =   7995
-   ScaleWidth      =   11865
+   ScaleWidth      =   12015
    WindowState     =   2  'Maximized
    Begin VB.TextBox Text4 
       Appearance      =   0  'Flat
@@ -844,7 +844,7 @@ Dim empieza As Integer, termina As Integer, fpago As Integer
 Dim MiDía, qna As Integer, dia_pago As Integer
 Dim impto1 As Integer, imss1 As Integer, f As Long, ii As Long, ii1 As Long
 Dim exento As Currency, archiva_o, cuentaobra As Integer
-Dim requisito As Integer, comp_ti As String, Clave As Integer
+Dim requisito As Integer, comp_ti As String, clave As Integer
 Dim si_hay As Integer, operacion, lim_conta As Integer
 Dim fi_nm As Integer, anchopapel As Long, largopapel As Long
 Dim Entrada As String * 32, abre, caso, Salida, numerillo As Integer, lincam As Currency
@@ -890,6 +890,14 @@ Private Sub Borrarblancos_Click(Index As Integer)
 End Sub
 
 Private Sub Form_Load()
+    
+    If SalidaDesdeVisor Then
+        mRestaurandoNomina = True
+        mRutaNominaActiva = ""
+        archiva_o = 0
+        Exit Sub
+    End If
+    
     Mnunomobr.Item(0).Visible = True
     Mnunomobr.Item(0).Caption = "Nomina Total"
     Mnunomobr.Item(1).Visible = True
@@ -946,7 +954,7 @@ sale8:
 End Sub
 
 Private Sub RegistrarInicioNomina()
-    Dim Datos As ControlFechaNomina
+    Dim datos As ControlFechaNomina
     Dim fso As Object
     Dim detalleError As String
 
@@ -954,17 +962,17 @@ Private Sub RegistrarInicioNomina()
 
     mRutaNominaActiva = fso.BuildPath(Form1.Dir1.Path, Trim$(Arch$))
 
-    Datos.Tipo = N_ormal
-    Datos.Anio = empresa.ao
-    Datos.Mes = meselegido
-    Datos.DiaPago = dia_pago
-    Datos.Quincena = QUIN
-    Datos.FechaPago = CStr(MiFecha)
-    Datos.CalculoAnual = cal_anual
-    Datos.ExentoInicial = exento
-    Datos.titulo = Label7.Caption
+    datos.Tipo = N_ormal
+    datos.Anio = empresa.ao
+    datos.Mes = meselegido
+    datos.DiaPago = dia_pago
+    datos.Quincena = QUIN
+    datos.fechaPago = CStr(MiFecha)
+    datos.CalculoAnual = cal_anual
+    datos.ExentoInicial = exento
+    datos.titulo = Label7.Caption
 
-    If Not RegistrarNuevaNomina(mRutaNominaActiva, Datos, detalleError) Then
+    If Not RegistrarNuevaNomina(mRutaNominaActiva, datos, detalleError) Then
         mRutaNominaActiva = ""
         Err.Raise vbObjectError + 701, "Control de nomina", "No fue posible registrar la creacion de la nomina." & vbCrLf & detalleError
     End If
@@ -977,6 +985,8 @@ Private Function PuedeEditarNominaActiva() As Boolean
     On Error GoTo Salida
 
     PuedeEditarNominaActiva = False
+    
+    If SalidaDesdeVisor Then Exit Function
 
     If mRutaNominaActiva = "" Then Exit Function
     Set fso = CreateObject("Scripting.FileSystemObject")
@@ -1378,9 +1388,9 @@ End Sub
 Sub TituloCompl()
   Printer.CurrentX = Printer.Width / 2 - (Printer.TextWidth(RTrim(empresa.name)) / 2)
    Printer.Print empresa.name
-   Encabezado = "Detalle Calculo de Impuestos correspondiente a la " + Label7.Caption
-   Printer.CurrentX = Printer.Width / 2 - (Printer.TextWidth(RTrim(Encabezado)) / 2)
-   Printer.Print Encabezado
+   encabezado = "Detalle Calculo de Impuestos correspondiente a la " + Label7.Caption
+   Printer.CurrentX = Printer.Width / 2 - (Printer.TextWidth(RTrim(encabezado)) / 2)
+   Printer.Print encabezado
    Printer.Print
    Printer.Print Tab(8); String(230, "-")
    Printer.Print
@@ -1455,19 +1465,44 @@ Private Sub CapDetImp_Click()
               Printer.Print Tab(100);
               Printer.CurrentX = Printer.CurrentX + pone
               Printer.Print Format(nom_com.CreTot, z1$);
-              DescuentoIsr = nom_com.ImpTot - nom_com.subapl - nom_com.CreTot
-              pone = 0: colocar pone, Format(DescuentoIsr, z1$), z1$
-              Printer.Print Tab(115);
-              If DescuentoIsr > 0 Then
+                  If SalidaDesdeVisor Then
+                    'Impuesto retenido almacenado en la NOM
+                    DescuentoIsr = ImporteVisor(ConNom1.TextMatrix(r, 12))
+        
+                    pone = 0
+            
+                    colocar pone, Format(DescuentoIsr, z1$), z1$
+            
+                    Printer.Print Tab(115);
+                    Printer.CurrentX = Printer.CurrentX + pone
+                    Printer.Print Format(DescuentoIsr, z1$);
+            
+                    sumv(6) = sumv(6) + DescuentoIsr
+            
+                    'Subsidio almacenado en la NOM
+                    DescuentoIsr = ImporteVisor(ConNom1.TextMatrix(r, 13))
+                    pone = 0
+                    colocar pone, Format(DescuentoIsr, z1$), z1$
+                    Printer.Print Tab(130);
+                    Printer.CurrentX = Printer.CurrentX + pone
+                    Printer.Print Format(DescuentoIsr, z1$)
+                    sumv(7) = sumv(7) + DescuentoIsr
+                Else
+                    DescuentoIsr = nom_com.ImpTot - nom_com.subapl - nom_com.CreTot
+                    pone = 0
+                    colocar pone, Format(DescuentoIsr, z1$), z1$
+                    Printer.Print Tab(115);
+                    If DescuentoIsr > 0 Then
                         Printer.CurrentX = Printer.CurrentX + pone
                         Printer.Print Format(DescuentoIsr, z1$)
                         sumv(6) = sumv(6) + DescuentoIsr
-                        Else
+                    Else
                         Printer.Print Tab(130);
                         Printer.CurrentX = Printer.CurrentX + pone
                         Printer.Print Format(DescuentoIsr, z1$)
                         sumv(7) = sumv(7) + DescuentoIsr
-              End If
+                    End If
+                End If
               r1 = r1 + 1
             End If
        End If
@@ -1546,6 +1581,11 @@ End Sub
 
 Private Sub cheobra_Click(Index As Integer)
     
+    If SalidaDesdeVisor Then
+        SeleccionarDirectorioObraVisor
+        Exit Sub
+    End If
+        
     CommonDialog1.CancelError = True
     On Error GoTo ErrHandler
      CommonDialog1.FileName = "CATAUX*.*"
@@ -1688,6 +1728,7 @@ Private Sub Form_Resize()
 End Sub
 
 Private Sub Form_Unload(Cancel As Integer)
+    If SalidaDesdeVisor Then Exit Sub
     On Error Resume Next
     Clipboard.Clear
     Close 2, 3, 4, 5, 6, 8, 12, 14, 95
@@ -1869,7 +1910,7 @@ Sub Mnunomobr_Click(Index As Integer)
             impr_nomina requisito
      End Select
 End Sub
-Sub impr_nomina(Clave As Integer)
+Sub impr_nomina(clave As Integer)
     For i = 1 To 10
         sum(i) = 0
     Next i
@@ -1898,9 +1939,10 @@ Sub impr_nomina(Clave As Integer)
             For r = 1 To limite
                 li = r
                 rgtro = ConNom1.TextMatrix(li, 0)
-                Get #8, rgtro, maestro
-                
-                Select Case Clave
+                If Not SalidaDesdeVisor Or clave <> 10001 Then
+                    Get #8, rgtro, maestro
+                End If
+                Select Case clave
                     Case 10001
                         GoSub imprim_e
                     Case 10002
@@ -1923,7 +1965,7 @@ Sub impr_nomina(Clave As Integer)
                     Case Else
                         If maestro.O_2 > 0 Then
                         Else
-                            If maestro.O_1 = Clave Then
+                            If maestro.O_1 = clave Then
                                 If maestro.por_1 = 100 Then
                                     GoSub imprim_e
                                 End If
@@ -2013,9 +2055,15 @@ Sub lin_che(empieza, termina)
     respuesta = MsgBox("Desea hacer pausa despues de imprimir cada cheque?", vbCritical + vbYesNo, "Impresion Cheques")
    
     If respuesta = vbYes Then pausa = 1 Else pausa = 0
-   
-    apeajte
-    Get 8, 1, formajte
+        If SalidaDesdeVisor Then
+            Close #8
+            AbrirArchivoSalida "cheque.ajt", 8, Len(formajte)
+            ExigirRegistroSalida 8, 1, Len(formajte), "cheque.ajt"
+    Else
+        apeajte
+    End If
+
+    Get #8, 1, formajte
    
     For r = empieza To termina
         If ConNom1.TextMatrix(r, 0) > "" Then
@@ -2035,7 +2083,14 @@ Sub lin_che(empieza, termina)
                     Printer.Print Tab(formajte.benefc);
                     Printer.Print nombrecillo;
                     If ConNom1.TextMatrix(r, 10) <> "" Then sacale = ConNom1.TextMatrix(r, 10) Else sacale = 0
-                    operacion = ConNom1.TextMatrix(r, 20) - sacale
+                        If SalidaDesdeVisor Then
+                            operacion = ImporteVisor(ConNom1.TextMatrix(r, 20))
+                            If operacion <= 0 Then
+                                Err.Raise vbObjectError + 926, , "El empleado no tiene un importe positivo para cheque."
+                            End If
+                        Else
+                            operacion = ConNom1.TextMatrix(r, 20) - sacale
+                        End If
                     Printer.Print Tab(formajte.impnumc); Format(operacion, z2$)
                 Case formajte.impletr
                     Printer.Print Tab(formajte.impletc);
@@ -2125,7 +2180,9 @@ On Error GoTo manejadorError:
             Select Case i
                Case 2
                     Printer.CurrentX = 200
-                    Printer.Print "Sueldo diario $"; Format(personal.ingr, z1$)
+                    If Not SalidaDesdeVisor Then
+                        Printer.Print "Sueldo diario $"; Format(personal.ingr, z1$)
+                    End If
                     Printer.CurrentX = 200
                     Printer.Print "Dias trabajados "; ConNom1.TextMatrix(li, ii)
                Case 3
@@ -2144,19 +2201,31 @@ On Error GoTo manejadorError:
                     Printer.Print ConNom1.TextMatrix(li, ii)
                Case 5
                     Printer.CurrentX = 200
-                    Printer.Print "Aguinaldo ";
+                    If SalidaDesdeVisor Then
+                        Printer.Print ConNom1.TextMatrix(0, 5); " ";
+                    Else
+                        Printer.Print "Aguinaldo ";
+                    End If
                     colocar ancho2, ConNom1.TextMatrix(li, ii), z1$
                     Printer.CurrentX = 4300 + ancho2
                     Printer.Print ConNom1.TextMatrix(li, ii)
                Case 6
                     Printer.CurrentX = 200
-                    Printer.Print "Participacion de utilidades ";
+                    If SalidaDesdeVisor Then
+                        Printer.Print ConNom1.TextMatrix(0, 6); " ";
+                    Else
+                        Printer.Print "Participacion de utilidades ";
+                    End If
                     colocar ancho2, ConNom1.TextMatrix(li, ii), z1$
                     Printer.CurrentX = 4300 + ancho2
                     Printer.Print ConNom1.TextMatrix(li, ii)
                Case 7
                     Printer.CurrentX = 200
-                    Printer.Print "O.F. ";
+                    If SalidaDesdeVisor Then
+                        Printer.Print ConNom1.TextMatrix(0, 7); " ";
+                    Else
+                        Printer.Print "O.F. ";
+                    End If
                     'Printer.Print "Compensacion ";
                     colocar ancho2, ConNom1.TextMatrix(li, ii), z1$
                     Printer.CurrentX = 4300 + ancho2
@@ -2251,7 +2320,15 @@ On Error GoTo manejadorError:
                     Printer.CurrentX = 10
                     Printer.Print LTrim$(Mid$(Label7.Caption, 1, 20));
                     Printer.CurrentX = 5500
-                    Printer.Print dia_pago; " de "; RTrim$(mm(meselegido)); " de "; empresa.ao;
+                    If SalidaDesdeVisor Then
+                        Printer.Print MiFecha;
+                    Else
+                            If SalidaDesdeVisor Then
+                                Printer.Print MiFecha;
+                            Else
+                                Printer.Print dia_pago; " DE "; RTrim$(mm(meselegido)); " de "; empresa.ao;
+                            End If
+                    End If
                     Printer.CurrentX = 5650
                     colocar ancho2, ConNom1.TextMatrix(li, ii), z1$
                     Printer.CurrentX = 9940
@@ -2266,16 +2343,29 @@ On Error GoTo manejadorError:
     Printer.CurrentY = 4400 + aumento(g) - 1500
     Printer.FontUnderline = True
     Printer.CurrentX = 5650
-    Get 14, regtro, nom_com
+    If SalidaDesdeVisor Then
+        If Not ExisteCMPVisor(regtro) Then
+            Printer.Print "Sin complemento fiscal archivado."
+            Printer.FontUnderline = False
+            GoTo FinInformacionRecibo
+        End If
+    End If
+
+    Get #14, regtro, nom_com
+
     Printer.Print "Datos Informativos : "
     Printer.FontUnderline = False
     Printer.CurrentX = 5650
     Printer.Print "ISR Retenido..";
-    valor$ = Format((nom_com.ImpTot - nom_com.subapl), z1$)
+    If SalidaDesdeVisor Then
+        valor$ = Format$(ImporteVisor(ConNom1.TextMatrix(li, 12)), z1$)
+    Else
+        valor$ = Format((nom_com.ImpTot - nom_com.subapl), z1$)
+    End If
     colocar ancho2, valor$, z1$
     Printer.CurrentX = 5650
     Printer.CurrentX = 8550 + ancho2
-    Printer.Print Format((nom_com.ImpTot - nom_com.subapl), z1$)
+    Printer.Print valor$
     Printer.CurrentX = 5650
     If empresa.ao < 2008 Then
         Printer.Print "Cr.Sal.Aplic..";
@@ -2296,7 +2386,7 @@ On Error GoTo manejadorError:
     colocar ancho2, valor$, z1$
     Printer.CurrentX = 8550 + ancho2
     Printer.Print Format(nom_com.CredNe, z1$)
-    
+FinInformacionRecibo:
   Next g
     Printer.EndDoc
 
@@ -3866,6 +3956,7 @@ End Sub
 Private Sub Form_QueryUnload(Cancel As Integer, UnloadMode As Integer)
     Dim respuesta As Integer
     
+    If SalidaDesdeVisor Then Exit Sub
     If archiva_o <> 0 Then
         respuesta = MsgBox("Desea salir sin Archivar", vbYesNoCancel + vbQuestion + vbDefaultButton2, "Captura de Nomina")
         Select Case respuesta
@@ -3945,6 +4036,7 @@ End Sub
 
 Private Function FilaCapturaValida() As Boolean
     FilaCapturaValida = False
+    If SalidaDesdeVisor Then Exit Function
 
     'Excluir encabezados, sumas y filas vacias
     If ConNom1.Row < 1 Then Exit Function
@@ -4947,7 +5039,7 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
     dia_pago = datosControl.DiaPago
     QUIN = datosControl.Quincena
     cal_anual = datosControl.CalculoAnual
-    MiFecha = Trim$(datosControl.FechaPago)
+    MiFecha = Trim$(datosControl.fechaPago)
     exento = datosControl.ExentoInicial
     Text3.Text = Format$(exento, z1$)
     Label7.Caption = Trim$(datosControl.titulo)
@@ -5094,4 +5186,411 @@ ErrorCarga:
     On Error GoTo 0
     MsgBox "No fue posible recuperar la nomina para modificacion." & vbCrLf & descripcionError, vbExclamation, "Captura de Nomina"
 End Function
+
+Private Sub AbrirArchivoSalida(ByVal archivo As String, ByVal canal As Integer, ByVal ancho As Long)
+
+    If Dir$(archivo) = "" Then
+        Err.Raise vbObjectError + 902, , "No existe el archivo " & archivo
+    End If
+
+    Open archivo For Random Access Read As #canal Len = ancho
+
+    If LOF(canal) Mod ancho <> 0 Then
+        Err.Raise vbObjectError + 903, , "Archivo incompleto: " & archivo
+    End If
+End Sub
+
+Public Sub EjecutarSalidaVisor(ByVal origen As MSFlexGrid, ByVal totalEmpleados As Long, ByVal rutaNomina As String, ByVal accion As String, ByVal claveObra As Long, ByVal fechaPago As Date, ByVal mesPeriodo As Integer, _
+    ByVal quincenaPeriodo As Integer, ByVal anioPeriodo As Integer, ByVal tituloNomina As String)
+
+    Dim fso As Object
+    Dim rutaEmpresa As String
+    Dim rutaCmp As String
+
+    Dim filaOrigen As Long
+    Dim columna As Long
+    Dim filaDestino As Long
+    Dim id As Long
+
+    Dim inicio As Long
+    Dim fin As Long
+    Dim auxiliar As Long
+    Dim individual As Boolean
+
+    Dim descripcionError As String
+    
+    On Error GoTo ErrorSalida
+    If Not SalidaDesdeVisor Then Exit Sub
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    rutaEmpresa = fso.GetParentFolderName(rutaNomina)
+    If StrComp(rutaEmpresa, CurDir$, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 904, , "El directorio de empresa ha cambiado."
+    End If
+
+    'Solo restaurar el contexto de salida
+    archiva_o = 0
+    mRutaNominaActiva = ""
+    mRestaurandoNomina = True
+    Arch$ = fso.GetFileName(rutaNomina)
+    Arch1 = fso.GetBaseName(rutaNomina) & ".cmp"
+    rutaCmp = fso.BuildPath(rutaEmpresa, Arch1)
+
+    If EsNombreNominaNormal(Arch$) Then
+        N_ormal = 0
+        Option1.Value = True
+        Text1.Text = ""
+    Else
+        N_ormal = 1
+        Option2.Value = True
+        Text1.Text = fso.GetBaseName(rutaNomina)
+    End If
+
+    meselegido = mesPeriodo
+    dia_pago = Day(fechaPago)
+    QUIN = quincenaPeriodo
+    empresa.ao = anioPeriodo
+    MiFecha = Format$(fechaPago, "dd\/mm\/yyyy")
+    Label7.Caption = tituloNomina
+
+    comp_ti = ""
+    si_hay = 0
+
+    individual = (accion = "RECIBOS_IND" Or accion = "CHEQUES_IND")
+    inicio = 1
+    fin = totalEmpleados
+    If individual Then
+        inicio = origen.Row
+        fin = origen.RowSel
+        If inicio > fin Then
+            auxiliar = inicio
+            inicio = fin
+            fin = auxiliar
+        End If
+        If inicio < 1 Then inicio = 1
+        If fin > totalEmpleados Then fin = totalEmpleados
+    End If
+
+    'Copiar exclusivamente la informacion del visor
+    ConNom1.Redraw = False
+
+    ConNom1.Clear
+    ConNom1.Cols = 25
+    ConNom1.Rows = totalEmpleados + 3
+    
+    For columna = 0 To 24
+        ConNom1.TextMatrix(0, columna) = origen.TextMatrix(0, columna)
+    Next columna
+    filaDestino = 0
+    For filaOrigen = inicio To fin
+        If individual Then
+            If origen.RowHeight(filaOrigen) = 0 Then
+                GoTo SiguienteFila
+            End If
+        End If
+        If Not IdRegistroValido(origen.TextMatrix(filaOrigen, 0), id) Then
+            Err.Raise vbObjectError + 905, , "Identificador invalido en la nomina."
+        End If
+        filaDestino = filaDestino + 1
+        For columna = 0 To 24
+            ConNom1.TextMatrix(filaDestino, columna) = origen.TextMatrix(filaOrigen, columna)
+        Next columna
+
+SiguienteFila:
+    Next filaOrigen
+    limite = filaDestino
+
+    If limite = 0 Then
+        MsgBox "No hay empleados seleccionados.", vbInformation
+        GoTo Salida
+    End If
+
+    'Mantener la estructura esperada por CFDI y Poliza
+    ConNom1.Rows = limite + 3
+    ConNom1.Redraw = True
+
+    'Abrir exclusivamente los archivos necesarios
+    Close #2, #8, #14
+
+    VisorTieneCMP = False
+    Select Case accion
+        Case "BANAMEX", "DISTRIBUCION", "CFDI", "RECIBOS", "RECIBOS_IND", "CHEQUES", "CHEQUES_IND"
+            AbrirArchivoSalida "personal.dno", 2, Len(personal)
+    End Select
+    If accion = "DISTRIBUCION" Or (accion = "NOMINA" And claveObra <> 10001) Then
+        AbrirArchivoSalida "maestro.dno", 8, Len(maestro)
+    End If
+    If accion = "CFDI" Or accion = "DETALLE" Or accion = "RECIBOS" Or accion = "RECIBOS_IND" Then
+        If fso.FileExists(rutaCmp) Then
+            AbrirArchivoSalida rutaCmp, 14, Len(nom_com)
+            VisorTieneCMP = True
+        End If
+    End If
+
+    'Validar registros antes de generar una salida
+    For filaDestino = 1 To limite
+        id = CLng(ConNom1.TextMatrix(filaDestino, 0))
+        Select Case accion
+            Case "BANAMEX", "DISTRIBUCION", "CFDI", "RECIBOS", "RECIBOS_IND", "CHEQUES", "CHEQUES_IND"
+                ExigirRegistroSalida 2, id, Len(personal), "personal.dno"
+        End Select
+        If accion = "DISTRIBUCION" Or (accion = "NOMINA" And claveObra <> 10001) Then
+            ExigirRegistroSalida 8, id, Len(maestro), "maestro.dno"
+        End If
+        If accion = "CFDI" Or accion = "DETALLE" Then
+            If Not ExisteCMPVisor(id) Then
+                Err.Raise vbObjectError + 906, , "No existe informacion CMP del empleado " & id
+            End If
+        End If
+    Next filaDestino
+
+    'Ejecutar solamente procedimientos de salida
+    Select Case accion
+        Case "BANAMEX"
+            GenerarBanamexVisor
+        Case "DISTRIBUCION"
+            final = limite
+            Poliza.Show vbModal
+        Case "CFDI"
+            NOMCF2.Show vbModal
+        Case "NOMINA"
+        Select Case claveObra
+            Case 10001
+                comp_ti = ""
+            Case 10002
+                comp_ti = "de todas las Obras"
+            Case 9000
+                comp_ti = "de Oficina Central"
+            Case Else
+                comp_ti = "Obra " & claveObra
+        End Select
+        impr_nomina CInt(claveObra)
+        Case "RECIBOS", "RECIBOS_IND"
+            lin_rbo 1, limite
+        Case "CHEQUES", "CHEQUES_IND"
+            lin_che 1, limite
+        Case "DETALLE"
+            CapDetImp_Click
+        Case "AJUSTAR_CHEQUES"
+            AJTECH.Show vbModal
+        Case "DIRECTORIO_OBRA"
+            cheobra_Click 3
+    End Select
+    GoTo Salida
+
+ErrorSalida:
+    descripcionError = Err.Description
+    On Error Resume Next
+    Printer.KillDoc
+Salida:
+    On Error Resume Next
+    Dim ventanaSalida As Form
+
+    For Each ventanaSalida In Forms
+        Select Case ventanaSalida.name
+            Case "TREXC", "Poliza", "NOMCF2", "AJTECH"
+                Unload ventanaSalida
+        End Select
+    Next ventanaSalida
+
+    Close #2, #7, #8, #9, #10, #11, #12, #13, #14
+    
+    ConNom1.Redraw = True
+    VisorTieneCMP = False
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        MsgBox "No fue posible generar la salida." & vbCrLf & descripcionError, vbExclamation, "Visor de nomina"
+    End If
+End Sub
+
+Private Function CampoNumericoBanamex(ByVal dato As String, ByVal longitud As Integer) As String
+
+    dato = Trim$(Replace(dato, vbNullChar, ""))
+
+    If dato = "" Or dato Like "*[!0-9]*" Then
+        Err.Raise vbObjectError + 910, , "Dato bancario numerico invalido."
+    End If
+
+    If Len(dato) > longitud Then
+        Err.Raise vbObjectError + 911, , "Longitud de dato bancario incorrecta."
+    End If
+    CampoNumericoBanamex = String$(longitud - Len(dato), "0") & dato
+End Function
+    
+Private Function ImporteBanamexVisor(ByVal importe As Currency) As String
+
+    If importe < 0 Then
+        Err.Raise vbObjectError + 912, , "No se permiten importes bancarios negativos."
+    End If
+    ImporteBanamexVisor = CampoNumericoBanamex(Format$(importe * 100, "0"), 18)
+
+End Function
+
+Private Sub GenerarBanamexVisor()
+
+    Dim datos As da_id
+
+    Dim movimientos As Collection
+    Dim elemento As Variant
+
+    Dim id As Long
+    Dim r As Long
+    Dim cantidad As Long
+    Dim omitidos As Long
+    Dim posicion As Long
+
+    Dim importe As Currency
+    Dim total As Currency
+
+    Dim cuenta As String
+    Dim claveBanco As String
+    Dim tipoCuenta As String
+
+    Dim nombreBanco As String
+    Dim nombreEmpresa As String
+    Dim referencia As String
+
+    Dim fecha As Date
+    Dim numeroQuincena As Integer
+
+    Dim linea As String
+
+    Set movimientos = New Collection
+    AbrirArchivoSalida "Empcomp.dno", 13, Len(datos)
+    ExigirRegistroSalida 13, 1, Len(datos), "Empcomp.dno"
+    
+    Get #13, 1, datos
+    Close #13
+
+    If Not FechaSalidaValida(CStr(MiFecha), fecha) Then
+        Err.Raise vbObjectError + 913, , "La fecha de pago no es valida."
+    End If
+    If QUIN = 1 Or QUIN = 2 Then
+        numeroQuincena = (meselegido - 1) * 2 + QUIN
+    Else
+        'Conservar referencia utilizada por nominas especiales
+        numeroQuincena = Month(fecha) * 2
+        If Day(fecha) <= 20 Then
+            numeroQuincena = numeroQuincena - 1
+        End If
+    End If
+
+    Load TREXC
+    TREXC.Ex.Rows = 1
+
+    'No utilizar el archivo de altas bancarias
+    TREXC.GenBnx.Visible = False
+    TREXC.GenTxt.Visible = False
+
+    For r = 1 To limite
+        id = CLng(ConNom1.TextMatrix(r, 0))
+        cuenta = Trim$(Replace(ConNom1.TextMatrix(r, 24), vbNullChar, ""))
+        importe = ImporteVisor(ConNom1.TextMatrix(r, 20))
+
+        If cuenta = "" Or importe <= 0 Then
+            omitidos = omitidos + 1
+            GoTo SiguienteEmpleado
+        End If
+        
+        If Val(Replace(cuenta, "-", "")) <= 1 Then
+            omitidos = omitidos + 1
+            GoTo SiguienteEmpleado
+        End If
+
+        Get #2, id, personal
+        posicion = InStr(cuenta, "-")
+
+        If posicion > 0 Then
+            tipoCuenta = "01"
+            claveBanco = CampoNumericoBanamex(Left$(cuenta, posicion - 1), 13) & CampoNumericoBanamex(Mid$(cuenta, posicion + 1), 7)
+        Else
+            tipoCuenta = "03"
+            claveBanco = CampoNumericoBanamex(cuenta, 20)
+        End If
+
+        nombreBanco = Trim$(personal.nom) & vbTab & Trim$(personal.ape1) & vbTab & Trim$(personal.ape2)
+        nombreBanco = Left$(nombreBanco & Space$(55), 55)
+        referencia = Space$(8) & "01"
+        linea = "30001" & ImporteBanamexVisor(importe) & tipoCuenta & claveBanco & Space$(30) & referencia & nombreBanco
+        If tipoCuenta = "01" Then
+            linea = linea & "NOMINA" & Space$(34) & "NOMINA" & Space$(18) & String$(10, "0") & "100"
+        Else
+            linea = linea & "NOMINA" & Space$(58) & String$(10, "0") & "100"
+        End If
+        movimientos.Add linea
+        cantidad = cantidad + 1
+        total = total + importe
+        TREXC.Ex.AddItem cuenta & vbTab & Trim$(personal.nom) & vbTab & Trim$(personal.ape1) & vbTab & Trim$(personal.ape2) & vbTab & Format$(importe, "#,##0.00") & vbTab & CStr(id) & vbTab & " " & vbTab & Left$(Label7.Caption, 7) & vbTab & "Mismo dia" & vbTab & CStr(cantidad)
+
+SiguienteEmpleado:
+    Next r
+    If cantidad = 0 Then
+        MsgBox "No existen pagos con cuenta bancaria e importe positivo.", vbInformation
+        Exit Sub
+    End If
+
+    nombreEmpresa = Left$(Left$(empresa.name, 35) & Space$(36), 36)
+
+    'Validar encabezado y cuenta de cargo antes de escribir
+    Dim encabezado As String
+    Dim cargo As String
+    Dim cierre As String
+
+    encabezado = "1" & CampoNumericoBanamex(datos.clte, 12) & Format$(fecha, "ddmmyy") & CampoNumericoBanamex(CStr(numeroQuincena), 4) & nombreEmpresa & "QUIN" & Space$(16) & "05" & Space$(40) & "B00"
+    cargo = "21001" & ImporteBanamexVisor(total) & "01" & CampoNumericoBanamex(datos.suc, 4) & CampoNumericoBanamex(datos.cta, 20) & Space$(20)
+    cierre = "4001" & CampoNumericoBanamex(CStr(cantidad), 6) & ImporteBanamexVisor(total) & "000001" & ImporteBanamexVisor(total)
+
+    If MsgBox("Se generara el archivo quin.txt." & vbCrLf & "Pagos: " & cantidad & vbCrLf & "Total: " & Format$(total, "#,##0.00") & vbCrLf & "Registros sin cuenta o pago positivo: " & omitidos & vbCrLf & vbCrLf & _
+        "Verifique que estos pagos no hayan sido dispersados." & vbCrLf & "Desea continuar?", vbYesNo + vbQuestion, "Archivo Banamex") <> vbYes Then
+        Exit Sub
+    End If
+
+    If Dir$("quin.txt") <> "" Then
+        If MsgBox("El archivo quin.txt ya existe. Desea reemplazarlo?", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+    End If
+
+    Open "quin.txt" For Output As #11
+
+    Print #11, encabezado
+    Print #11, cargo
+
+    For Each elemento In movimientos
+        Print #11, CStr(elemento)
+    Next elemento
+    Print #11, cierre
+    Close #11
+
+    TREXC.Show vbModal
+
+End Sub
+
+Private Sub SeleccionarDirectorioObraVisor()
+
+    Dim fso As Object
+    Dim carpeta As String
+    Dim rutaAnterior As String
+
+    On Error GoTo Salida
+
+    rutaAnterior = CurDir$
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    
+    CommonDialog1.CancelError = True
+    CommonDialog1.Flags = cdlOFNNoChangeDir Or cdlOFNFileMustExist
+    CommonDialog1.FileName = "CATAUX"
+    CommonDialog1.ShowOpen
+    carpeta = fso.GetParentFolderName(CommonDialog1.FileName)
+
+    If Not fso.FileExists(fso.BuildPath(carpeta, "Cataux")) Then
+        MsgBox "No existe el catalogo CATAUX.", vbExclamation
+        GoTo Salida
+    End If
+    dir_obras = carpeta & "\"
+
+Salida:
+    On Error Resume Next
+    If rutaAnterior <> "" Then ChDir rutaAnterior
+End Sub
 

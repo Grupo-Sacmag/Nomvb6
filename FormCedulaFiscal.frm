@@ -573,6 +573,13 @@ Attribute VB_GlobalNameSpace = False
 Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
+Private mIdFicha As Long
+Private mRutaFicha As String
+Private mModoLocal As Boolean
+
+Private mIdentidadFicha As String
+Private mCFDIOriginal As EMP_1
+
 Private Sub Command1_Click()
 ' Boton para guardar una CIF
 insertarEmpleado
@@ -722,6 +729,10 @@ Private Sub Form_Load()
     Dim i As Long
     Dim ventana As Form
 
+    mModoLocal = False
+    mIdFicha = 0
+    mRutaFicha = CurDir$
+
     Command1.Visible = False
     Command1.Enabled = False
 
@@ -734,24 +745,41 @@ Private Sub Form_Load()
 
     Text34.Locked = True
 
-    If EsEmpresaLocal(emp) Then
-        Text1.Locked = True
-        Exit Sub
-    End If
-
+    'Recuperar el empleado seleccionado en Form2
     For Each ventana In Forms
         If ventana.name = "Form2" Then
-            Text1.Text = Form2.Text16.Text
+            If IdRegistroValido(Form2.Text16.Text, mIdFicha) Then
+                Text1.Text = CStr(mIdFicha)
+                Text1.Locked = True
+            End If
             Exit For
         End If
     Next ventana
 
+    'Empresas sin conexion a SIA
+    If EsEmpresaLocal(emp) Then
+        Text1.Locked = True
+        If mIdFicha > 0 Then
+            CargarCedulaLocal
+        End If
+        Exit Sub
+    End If
+
+    'Empresas autorizadas: conservar consulta original
     If Text1.Text <> "" Then
         Text1_KeyPress 13
+    End If
+
+    'Permitir editar los datos locales, no los de SIA
+    If mIdFicha > 0 Then
+        Command3.Caption = "Editar datos locales"
+        Command3.Visible = True
+        Command3.Enabled = True
     End If
 End Sub
 
 Private Sub Text1_KeyPress(KeyAscii As Integer)
+    If mModoLocal Then Exit Sub
     If KeyAscii = 13 Then
         ' Primero limpia los datos
         limpiarCampos
@@ -761,9 +789,298 @@ Private Sub Text1_KeyPress(KeyAscii As Integer)
 End Sub
 
 Private Sub Command3_Click()
-    actualizarEmpleado
+
+    If mIdFicha < 1 Then Exit Sub
+    If mModoLocal Then
+        GuardarCedulaLocal
+    Else
+        CargarCedulaLocal
+    End If
 End Sub
 
 Private Sub actualizarEmpleado()
     'SIA solamente consulta
+End Sub
+
+Private Function IdentidadLocalCedula(ByRef p As per) As String
+    IdentidadLocalCedula = TextoLocal(p.nom) & "|" & TextoLocal(p.ape1) & "|" & TextoLocal(p.ape2) & "|" & TextoLocal(p.RFC)
+End Function
+
+Private Sub MostrarComplementoLocal(ByRef c As EMP_1)
+
+    Text11.Text = TextoLocal(c.Cpostal)
+    Text13.Text = TextoLocal(c.Direccion)
+    Text16.Text = TextoLocal(c.Colonia)
+    Text17.Text = TextoLocal(c.Ciudad)
+    Text18.Text = TextoLocal(c.Delegacion)
+    Text19.Text = TextoLocal(c.Estado)
+    Text22.Text = TextoLocal(c.correo)
+
+End Sub
+
+Private Sub CargarCedulaLocal()
+
+    Dim fp As Integer
+    Dim fo As Integer
+    Dim fc As Integer
+
+    Dim p As per
+    Dim o As OtrasCh
+    Dim c As EMP_1
+
+    Dim descripcionError As String
+
+    On Error GoTo ErrorCarga
+
+    If mIdFicha < 1 Then Exit Sub
+    If StrComp(CurDir$, mRutaFicha, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 1100, , "El directorio de empresa ha cambiado."
+    End If
+
+    fp = AbrirLecturaLocal("personal.dno", Len(p))
+    fo = AbrirLecturaLocal("PerOtre.dno", Len(o))
+    fc = AbrirLecturaLocal("Perscfdi.dno", Len(c))
+
+    If fp = 0 Then
+        Err.Raise vbObjectError + 1101, , "No existe el archivo de personal."
+    End If
+
+    If mIdFicha > LOF(fp) \ Len(p) Then
+        Err.Raise vbObjectError + 1102, , "El empleado no existe."
+    End If
+
+    Get #fp, mIdFicha, p
+
+    If fo > 0 Then
+        If mIdFicha <= LOF(fo) \ Len(o) Then
+            Get #fo, mIdFicha, o
+        End If
+    End If
+
+    If fc > 0 Then
+        If mIdFicha <= LOF(fc) \ Len(c) Then
+            Get #fc, mIdFicha, c
+        End If
+    End If
+
+    limpiarCampos
+
+    Text1.Text = CStr(mIdFicha)
+
+    'Datos personales
+    Text2.Text = TextoLocal(p.RFC)
+    Text3.Text = TextoLocal(o.curp)
+    Text4.Text = TextoLocal(p.nom)
+    Text5.Text = TextoLocal(p.ape1)
+    Text6.Text = TextoLocal(p.ape2)
+
+    'Datos complementarios
+    MostrarComplementoLocal c
+
+    Text29.Text = RTrim$(emp)
+
+    mIdentidadFicha = IdentidadLocalCedula(p)
+
+    LSet mCFDIOriginal = c
+
+    mModoLocal = True
+
+    Me.Caption = "Cedula fiscal - Datos locales"
+
+    'Permitir editar solo los datos complementarios
+    Text11.Locked = False
+    Text13.Locked = False
+    Text16.Locked = False
+    Text17.Locked = False
+    Text18.Locked = False
+    Text19.Locked = False
+    Text22.Locked = False
+
+    Text11.MaxLength = Len(c.Cpostal)
+    Text13.MaxLength = Len(c.Direccion)
+    Text16.MaxLength = Len(c.Colonia)
+    Text17.MaxLength = Len(c.Ciudad)
+    Text18.MaxLength = Len(c.Delegacion)
+    Text19.MaxLength = Len(c.Estado)
+    Text22.MaxLength = Len(c.correo)
+
+    Command2.Enabled = False
+
+    Command3.Caption = "Actualizar"
+    Command3.Visible = True
+    Command3.Enabled = True
+
+    GoTo Salida
+
+ErrorCarga:
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+
+    If fp > 0 Then Close #fp
+    If fo > 0 Then Close #fo
+    If fc > 0 Then Close #fc
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        MsgBox "No fue posible recuperar la cedula local." & vbCrLf & descripcionError, vbExclamation
+    End If
+End Sub
+
+Private Sub GuardarCedulaLocal()
+
+    Dim fp As Integer
+    Dim fc As Integer
+
+    Dim p As per
+    Dim c As EMP_1
+
+    Dim controles As Variant
+    Dim originales As Variant
+    Dim actuales As Variant
+
+    Dim nuevos(0 To 6) As String
+    Dim cambios(0 To 6) As Boolean
+
+    Dim i As Integer
+    Dim cantidadCambios As Integer
+
+    Dim guardado As Boolean
+    Dim descripcionError As String
+
+    On Error GoTo ErrorGuardar
+
+    If Not mModoLocal Then Exit Sub
+    If mIdFicha < 1 Then Exit Sub
+
+    If Text1.Text <> CStr(mIdFicha) Then Exit Sub
+
+    If StrComp(CurDir$, mRutaFicha, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 1103, , "El directorio de empresa ha cambiado."
+    End If
+
+    controles = Array(13, 16, 17, 19, 18, 11, 22)
+
+    originales = Array(TextoLocal(mCFDIOriginal.Direccion), TextoLocal(mCFDIOriginal.Colonia), TextoLocal(mCFDIOriginal.Ciudad), TextoLocal(mCFDIOriginal.Estado), TextoLocal(mCFDIOriginal.Delegacion), TextoLocal(mCFDIOriginal.Cpostal), TextoLocal(mCFDIOriginal.correo))
+
+    'Identificar exclusivamente los campos modificados
+    For i = 0 To 6
+        nuevos(i) = Trim$(Me.Controls("Text" & CStr(controles(i))).Text)
+        cambios(i) = (StrComp(nuevos(i), CStr(originales(i)), vbBinaryCompare) <> 0)
+        If cambios(i) Then
+            cantidadCambios = cantidadCambios + 1
+        End If
+    Next i
+
+    If cantidadCambios = 0 Then
+        MsgBox "No existen cambios para guardar.", vbInformation
+        Exit Sub
+    End If
+
+    'Comprobar que sigue siendo el empleado seleccionado
+    fp = FreeFile
+
+    Open "personal.dno" For Random Access Read Shared As #fp Len = Len(p)
+
+    If LOF(fp) Mod Len(p) <> 0 Or mIdFicha > LOF(fp) \ Len(p) Then
+        Err.Raise vbObjectError + 1104, , "El registro de personal ya no esta disponible."
+
+    End If
+
+    Lock #fp, mIdFicha
+
+    Get #fp, mIdFicha, p
+
+    If IdentidadLocalCedula(p) <> mIdentidadFicha Then
+        Err.Raise vbObjectError + 1105, , "El empleado ya no coincide con la ficha cargada."
+    End If
+
+    'Abrir exclusivamente el archivo que se modificara
+    fc = FreeFile
+
+    Open "Perscfdi.dno" For Random Access Read Write Lock Write As #fc Len = Len(c)
+
+    If LOF(fc) Mod Len(c) <> 0 Then
+        Err.Raise vbObjectError + 1106, , "Perscfdi.dno contiene registros incompletos."
+    End If
+
+    If mIdFicha <= LOF(fc) \ Len(c) Then
+        Get #fc, mIdFicha, c
+    End If
+
+    actuales = Array(TextoLocal(c.Direccion), TextoLocal(c.Colonia), TextoLocal(c.Ciudad), TextoLocal(c.Estado), TextoLocal(c.Delegacion), TextoLocal(c.Cpostal), TextoLocal(c.correo))
+
+    'Comprobar que los datos modificados no cambiaron
+    'mientras estaba abierta la ficha.
+    For i = 0 To 6
+        If cambios(i) Then
+            If CStr(originales(i)) <> CStr(actuales(i)) Then
+                Err.Raise vbObjectError + 1107, , "Los datos fueron modificados por otro proceso. Vuelva a recuperar el empleado."
+            End If
+        End If
+    Next i
+
+    'Conservar todos los campos no modificados
+    For i = 0 To 6
+        If cambios(i) Then
+            If Len(nuevos(i)) > Me.Controls("Text" & CStr(controles(i))).MaxLength Then
+                Err.Raise vbObjectError + 1108, , "El dato supera la longitud permitida."
+
+            End If
+
+            Select Case i
+
+                Case 0
+                    c.Direccion = nuevos(i)
+
+                Case 1
+                    c.Colonia = nuevos(i)
+
+                Case 2
+                    c.Ciudad = nuevos(i)
+
+                Case 3
+                    c.Estado = nuevos(i)
+
+                Case 4
+                    c.Delegacion = nuevos(i)
+
+                Case 5
+                    c.Cpostal = nuevos(i)
+
+                Case 6
+                    c.correo = nuevos(i)
+                    
+            End Select
+        End If
+    Next i
+
+    'Guardar exclusivamente el ID seleccionado
+    Put #fc, mIdFicha, c
+
+    LSet mCFDIOriginal = c
+
+    guardado = True
+
+    GoTo Salida
+
+ErrorGuardar:
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+
+    If fc > 0 Then Close #fc
+    If fp > 0 Then Close #fp
+
+    On Error GoTo 0
+
+    If guardado Then
+        MostrarComplementoLocal c
+        MsgBox "Se actualizaron los datos del empleado " & mIdFicha & ".", vbInformation
+    ElseIf descripcionError <> "" Then
+        MsgBox "No fue posible actualizar la cedula local." & vbCrLf & descripcionError, vbExclamation
+    End If
 End Sub

@@ -490,21 +490,56 @@ Private Sub Dir1_DblClick()
 
 End Sub
 Private Sub Dir1_Change()
-
     ActualizarDirectorio
-
 End Sub
-Private Sub Dir1_KeyPress(KeyAscii As Integer)
 
-    If KeyAscii = 13 Then
+Private Sub Dir1_KeyDown(KeyCode As Integer, Shift As Integer)
+    Dim fso As Object
+    Dim rutaDestino As String
+    Dim descripcionError As String
 
-        KeyAscii = 0
+    On Error GoTo ErrorNavegacion
 
-        AbrirDirectorioSeleccionado
+    Select Case KeyCode
 
-    End If
+        Case vbKeyReturn
 
+            KeyCode = 0
+
+            AbrirDirectorioSeleccionado
+
+        Case vbKeyBack
+        
+            KeyCode = 0
+
+            If NavegandoDirectorio Then Exit Sub
+
+            Set fso = CreateObject("Scripting.FileSystemObject")
+
+            rutaDestino = fso.GetParentFolderName(Dir1.Path)
+
+            'No retroceder si estamos en la raiz
+            If rutaDestino = "" Then Exit Sub
+
+            If Not fso.FolderExists(rutaDestino) Then
+                Exit Sub
+            End If
+
+            NavegandoDirectorio = True
+            Dir1.Path = rutaDestino
+            NavegandoDirectorio = False
+
+    End Select
+
+    Exit Sub
+
+ErrorNavegacion:
+    descripcionError = Err.Description
+    NavegandoDirectorio = False
+    MsgBox "No fue posible acceder al directorio." & vbCrLf & descripcionError, vbExclamation, "Directorios"
+    
 End Sub
+
 Private Sub Drive1_Change()
 
     On Error GoTo manejadorError
@@ -717,15 +752,31 @@ Public Function ConectarBaseDatos() As Boolean
     On Error GoTo ErrorConexion
 
     ConectarBaseDatos = False
-
+    
+    'Validar la razon social completa
+    If Not EmpresaAutorizadaSIA(emp) Then
+        DesconectarSIA
+        Exit Function
+    End If
+    
+    'Validar la clave SQL correspondiente
     If EsEmpresaLocal(emp) Then
         DesconectarSIA
         Exit Function
     End If
+    
+    'Comprobar que la empresa mostrada sea la empresa activa
+    If StrComp(RTrim$(Label1.Caption), "Empresa : " & RTrim$(emp), vbBinaryCompare) <> 0 Then
+        DesconectarSIA
+        Exit Function
+    End If
+    
+    'Comprobar la empresa y el directorio fisico
     If Not RutaSincronizacionValida() Then
         DesconectarSIA
         Exit Function
     End If
+
     If con.State = adStateOpen Then
         ConectarBaseDatos = True
         Exit Function
@@ -826,7 +877,7 @@ Private Sub AbrirDirectorioSeleccionado()
 
     If NavegandoDirectorio Then Exit Sub
 
-    If Dir1.ListIndex < 0 Then Exit Sub
+    If Dir1.ListIndex = -1 Then Exit Sub
 
     rutaSeleccionada = Dir1.List(Dir1.ListIndex)
 

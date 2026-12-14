@@ -2,7 +2,7 @@ VERSION 5.00
 Object = "{5E9E78A0-531B-11CF-91F6-C2863C385E30}#1.0#0"; "MSFLXGRD.OCX"
 Object = "{831FDD16-0C5C-11D2-A9FC-0000F8754DA1}#2.0#0"; "MSCOMCTL.OCX"
 Begin VB.Form FormViewer 
-   Caption         =   "Visualizador de Nomina Histórica"
+   Caption         =   "Visualizador de Nomina Histï¿½rica"
    ClientHeight    =   8220
    ClientLeft      =   60
    ClientTop       =   645
@@ -45,7 +45,7 @@ Begin VB.Form FormViewer
       Width           =   1335
    End
    Begin VB.CommandButton CmdCopySel 
-      Caption         =   "Copiar Selección"
+      Caption         =   "Copiar Selecciï¿½n"
       Height          =   375
       Left            =   1680
       TabIndex        =   2
@@ -141,7 +141,69 @@ Begin VB.Form FormViewer
          Caption         =   "Copiar todo"
       End
       Begin VB.Menu mnuCopiarSeleccion 
-         Caption         =   "Copiar selección"
+         Caption         =   "Copiar selecciï¿½n"
+      End
+   End
+   Begin VB.Menu mnuCapturaVisor 
+      Caption         =   "&Captura"
+      Enabled         =   0   'False
+      Begin VB.Menu mnuBanamexVisor 
+         Caption         =   "&Archivo Banamex"
+      End
+      Begin VB.Menu mnuDistribucionVisor 
+         Caption         =   "&Distribucion Nomina"
+      End
+      Begin VB.Menu mnuCFDIVisor 
+         Caption         =   "C&FDI"
+         Shortcut        =   {F6}
+      End
+   End
+   Begin VB.Menu mnuImpresionVisor 
+      Caption         =   "&Impresion"
+      Enabled         =   0   'False
+      Begin VB.Menu mnuNominaVisor 
+         Caption         =   "&Nomina"
+         Begin VB.Menu mnuNominaTotalVisor 
+            Caption         =   "Nomina Total"
+         End
+         Begin VB.Menu mnuTodasObrasVisor 
+            Caption         =   "Todas las Obras"
+         End
+         Begin VB.Menu mnuOficinaVisor 
+            Caption         =   "Nomina Oficina"
+         End
+         Begin VB.Menu mnuObraVisor 
+            Caption         =   "Obra"
+            Index           =   0
+            Visible         =   0   'False
+         End
+      End
+      Begin VB.Menu mnuRecibosVisor 
+         Caption         =   "&Recibos"
+         Begin VB.Menu mnuRecibosTodosVisor 
+            Caption         =   "&Todos"
+         End
+         Begin VB.Menu mnuRecibosIndVisor 
+            Caption         =   "&Individuales"
+         End
+      End
+      Begin VB.Menu mnuChequesVisor 
+         Caption         =   "&Cheques"
+         Begin VB.Menu mnuAjustarChequeVisor 
+            Caption         =   "&Ajustar impresion"
+         End
+         Begin VB.Menu mnuChequesIndVisor 
+            Caption         =   "&Individuales"
+         End
+         Begin VB.Menu mnuChequesTodosVisor 
+            Caption         =   "&Totales"
+         End
+         Begin VB.Menu mnuDirectorioObraVisor 
+            Caption         =   "&Directorio de obra"
+         End
+      End
+      Begin VB.Menu mnuDetalleVisor 
+         Caption         =   "&Detalle Calculo Imptos"
       End
    End
 End
@@ -177,6 +239,9 @@ Private textoFiltro As String
 
 Private Const COL_ID As Long = 0
 Private Const COL_NOMBRE As Long = 1
+
+Private mProcesandoSalida As Boolean
+Private mDirectorioObrasAnterior As String
 
 Private Sub CmdLimpiarFiltro_Click()
 
@@ -226,7 +291,8 @@ Private Sub CmdLimpiarFiltro_Click()
 End Sub
 
 Private Sub Form_Load()
-
+    
+    mDirectorioObrasAnterior = dir_obras
     cargandoNomina = True
     CargaCorrecta = False
 
@@ -275,6 +341,10 @@ Public Sub LoadPayroll(ByVal fName As String)
     '========================================================
     mRutaNominaVista = fName
     mEsNuevaVersion = False
+    CargaCorrecta = False
+    mnuCapturaVisor.Enabled = False
+    mnuImpresionVisor.Enabled = False
+    
     mTotalBnx = 0
     CmdModificar.Visible = False
 
@@ -318,7 +388,7 @@ Public Sub LoadPayroll(ByVal fName As String)
     ' VALIDAR NOMBRE
     '========================================================
     If Len(nameOnly) < 5 Then
-        MsgBox "El nombre del archivo de nómina no es válido.", vbExclamation, "Visor de nómina"
+        MsgBox "El nombre del archivo de nï¿½mina no es vï¿½lido.", vbExclamation, "Visor de nï¿½mina"
         GoTo Salida
     End If
 
@@ -334,7 +404,7 @@ Public Sub LoadPayroll(ByVal fName As String)
     Dm = LOF(2) / Len(personal)
 
     If Dm <= 0 Then
-        MsgBox "No existe información válida en personal.dno." & vbCrLf & "No se puede abrir la nómina.", vbCritical, "Error"
+        MsgBox "No existe informaciï¿½n vï¿½lida en personal.dno." & vbCrLf & "No se puede abrir la nï¿½mina.", vbCritical, "Error"
         GoTo Salida
     End If
 
@@ -387,8 +457,8 @@ Public Sub LoadPayroll(ByVal fName As String)
 
     If nm <= 0 Then
 
-        MsgBox "El archivo de nómina está vacío o no contiene registros.", _
-               vbInformation, "Visor de Nómina"
+        MsgBox "El archivo de nï¿½mina estï¿½ vacï¿½o o no contiene registros.", _
+               vbInformation, "Visor de Nï¿½mina"
 
         GoTo Salida
 
@@ -409,7 +479,7 @@ Public Sub LoadPayroll(ByVal fName As String)
     '========================================================
     '
     ' Solamente NOM y personal.dno son indispensables
-    ' para determinar hasta dónde se puede recorrer.
+    ' para determinar hasta dï¿½nde se puede recorrer.
     '
     ' maestro y cmp se protegen individualmente.
     '
@@ -421,7 +491,7 @@ Public Sub LoadPayroll(ByVal fName As String)
         fi_nm = Dm
     End If
     If fi_nm <= 0 Then
-        MsgBox "No existen registros compatibles entre la nómina y personal.dno.", vbInformation, "Visor de Nómina"
+        MsgBox "No existen registros compatibles entre la nï¿½mina y personal.dno.", vbInformation, "Visor de Nï¿½mina"
         GoTo Salida
     End If
 
@@ -436,10 +506,10 @@ Public Sub LoadPayroll(ByVal fName As String)
     'Primero las columnas
     ConNom1.Cols = 25
 
-    'Después las filas
+    'Despuï¿½s las filas
     ConNom1.Rows = fi_nm + 2
 
-    'Restablecer selección ANTES de trabajar
+    'Restablecer selecciï¿½n ANTES de trabajar
     ConNom1.Row = 0
     ConNom1.RowSel = 0
 
@@ -541,6 +611,10 @@ Public Sub LoadPayroll(ByVal fName As String)
     ProgressBar1.Visible = False
     CargaCorrecta = True
     CmdModificar.Visible = False
+    mnuCapturaVisor.Enabled = (limite > 0)
+    mnuImpresionVisor.Enabled = (limite > 0)
+
+    CargarMenuObrasVisor
 
     If nm <= Dm Then
         CmdModificar.Visible = NominaPuedeModificarse(mRutaNominaVista)
@@ -565,7 +639,7 @@ ErrorHandler:
 
     On Error GoTo 0
 
-    MsgBox "Error al cargar la nómina." & vbCrLf & "Número: " & numeroError & vbCrLf & "Descripción: " & descripcionError, vbCritical, "Error"
+    MsgBox "Error al cargar la nï¿½mina." & vbCrLf & "Nï¿½mero: " & numeroError & vbCrLf & "Descripciï¿½n: " & descripcionError, vbCritical, "Error"
 
     '============================================================
     ' SALIDA COMUN
@@ -903,7 +977,7 @@ Sub eliminacion()
     Do While re <= limite
 
         ' Si no tiene total de ingresos, se considera
-        ' un registro sin información de nómina.
+        ' un registro sin informaciï¿½n de nï¿½mina.
         If Trim$(ConNom1.TextMatrix(re, 11)) = "" Then
 
             ConNom1.RemoveItem re
@@ -1003,7 +1077,7 @@ Private Sub CmdCopyAll_Click()
 CopyAllError:
 
     MsgBox "Error al copiar: " & Err.Description, _
-           vbCritical, "Copiar información"
+           vbCritical, "Copiar informaciï¿½n"
 End Sub
 
 Private Sub CmdCopySel_Click()
@@ -1035,7 +1109,7 @@ Private Sub CmdCopySel_Click()
         cEnd = ConNom1.Col
     End If
 
-    ' Nunca copiar la fila de totales si se seleccionó junto con ella
+    ' Nunca copiar la fila de totales si se seleccionï¿½ junto con ella
     If rEnd > limite Then
         rEnd = limite
     End If
@@ -1077,8 +1151,8 @@ Private Sub CmdCopySel_Click()
 
 CopySelError:
 
-    MsgBox "Error al copiar selección: " & Err.Description, _
-           vbCritical, "Copiar selección"
+    MsgBox "Error al copiar selecciï¿½n: " & Err.Description, _
+           vbCritical, "Copiar selecciï¿½n"
 End Sub
 
 Private Sub CmdExit_Click()
@@ -1087,7 +1161,8 @@ Private Sub CmdExit_Click()
 
 End Sub
 Private Sub Form_Unload(Cancel As Integer)
-
+    
+    dir_obras = mDirectorioObrasAnterior
     cargandoNomina = True
     CargaCorrecta = False
 
@@ -1248,7 +1323,7 @@ ErrorExcel:
         objXL.Visible = True
     End If
 
-    MsgBox "No fue posible exportar la nómina a Excel." & vbCrLf & _
+    MsgBox "No fue posible exportar la nï¿½mina a Excel." & vbCrLf & _
            "Error: " & Err.Description, _
            vbCritical, "Exportar a Excel"
 
@@ -1366,7 +1441,7 @@ Private Sub TxtBuscar_Change()
     Dim nombre As String
     Dim ultimaFila As Long
 
-    'No filtrar mientras se está cargando otra nómina
+    'No filtrar mientras se estï¿½ cargando otra nï¿½mina
     If cargandoNomina Then Exit Sub
 
     'El grid debe tener al menos encabezado + una fila
@@ -1375,7 +1450,7 @@ Private Sub TxtBuscar_Change()
     filtro = UCase$(Trim$(TxtBuscar.Text))
     textoFiltro = filtro
 
-    'Nunca permitir recorrer más filas de las que existen
+    'Nunca permitir recorrer mï¿½s filas de las que existen
     ultimaFila = limite
 
     If ultimaFila > ConNom1.Rows - 2 Then
@@ -1450,3 +1525,291 @@ Private Sub CmdModificar_Click()
     RutaEdicionSolicitada = mRutaNominaVista
     Me.Hide
 End Sub
+
+Private Function PrepararPeriodoSalida(ByVal accion As String, ByRef fechaPago As Date, ByRef mesPeriodo As Integer, ByRef quincenaPeriodo As Integer, ByRef anioPeriodo As Integer, ByRef tituloNomina As String) As Boolean
+
+    Dim datos As ControlFechaNomina
+    Dim estado As Integer
+    Dim fso As Object
+    Dim nombre As String
+    Dim fechaTexto As String
+    Dim fechaPropuesta As String
+    Dim i As Integer
+    Dim requiereFecha As Boolean
+
+    PrepararPeriodoSalida = False
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    nombre = UCase$(fso.GetBaseName(mRutaNominaVista))
+    estado = LeerControlNomina(mRutaNominaVista, datos)
+
+    If EsNombreNominaNormal(mRutaNominaVista) Then
+        For i = 1 To 12
+            If Left$(UCase$(Trim$(mm(i))), 3) = Left$(nombre, 3) Then
+
+                mesPeriodo = i
+                Exit For
+            End If
+        Next i
+
+        quincenaPeriodo = Val(Mid$(nombre, 4, 1))
+        anioPeriodo = Val(Right$(nombre, 4))
+
+        If mesPeriodo = 0 Then Exit Function
+
+        tituloNomina = "Nomina de la " & quincenaPeriodo & "a. quincena de " & Trim$(mm(mesPeriodo)) & " de " & anioPeriodo
+    Else
+        tituloNomina = nombre
+        If estado = 1 Then
+            anioPeriodo = datos.Anio
+            mesPeriodo = datos.Mes
+            quincenaPeriodo = datos.Quincena
+        End If
+    End If
+    If estado = 1 Then
+        If Trim$(datos.titulo) <> "" Then
+            tituloNomina = Trim$(datos.titulo)
+        End If
+        fechaPropuesta = Trim$(datos.fechaPago)
+    End If
+
+    requiereFecha = (accion = "BANAMEX" Or accion = "CFDI" Or accion = "RECIBOS" Or accion = "RECIBOS_IND" Or accion = "CHEQUES" Or accion = "CHEQUES_IND")
+    
+    If accion = "NOMINA" Or accion = "DETALLE" Then
+        If anioPeriodo = 0 Then requiereFecha = True
+    End If
+    If requiereFecha Then
+        'Confirmar la fecha original, no utilizar la fecha actual
+        fechaTexto = InputBox("Confirme la fecha de pago de la nomina (dd/mm/aaaa).", "Datos de la nomina consultada", fechaPropuesta)
+        If fechaTexto = "" Then Exit Function
+        If Not FechaSalidaValida(fechaTexto, fechaPago) Then
+            MsgBox "La fecha de pago no es valida.", vbExclamation
+            Exit Function
+        End If
+        If anioPeriodo = 0 Then anioPeriodo = Year(fechaPago)
+        If mesPeriodo = 0 Then mesPeriodo = Month(fechaPago)
+    Else
+        'No se utilizara como fecha de pago
+        If anioPeriodo = 0 Then anioPeriodo = empresa.ao
+        If mesPeriodo < 1 Or mesPeriodo > 12 Then mesPeriodo = 1
+        fechaPago = DateSerial(anioPeriodo, mesPeriodo, 1)
+    End If
+    If accion = "CFDI" Then
+        If EsNombreNominaNormal(mRutaNominaVista) Then
+            If quincenaPeriodo = 1 Then
+                VisorFechaInicial = DateSerial(anioPeriodo, mesPeriodo, 1)
+                VisorFechaFinal = DateSerial(anioPeriodo, mesPeriodo, 15)
+            Else
+                VisorFechaInicial = DateSerial(anioPeriodo, mesPeriodo, 16)
+                VisorFechaFinal = DateSerial(anioPeriodo, mesPeriodo + 1, 0)
+            End If
+        Else
+            fechaTexto = InputBox("Fecha inicial del periodo (dd/mm/aaaa).", "Periodo CFDI")
+            If Not FechaSalidaValida(fechaTexto, VisorFechaInicial) Then Exit Function
+            fechaTexto = InputBox("Fecha final del periodo (dd/mm/aaaa).", "Periodo CFDI")
+            If Not FechaSalidaValida(fechaTexto, VisorFechaFinal) Then Exit Function
+        End If
+        If VisorFechaFinal < VisorFechaInicial Then
+            MsgBox "El periodo de pago no es valido.", vbExclamation
+            Exit Function
+        End If
+    End If
+    PrepararPeriodoSalida = True
+End Function
+
+Private Sub EjecutarSalida(ByVal accion As String, Optional ByVal claveObra As Long = 0)
+
+    Dim fechaPago As Date
+    Dim mesPeriodo As Integer
+    Dim quincenaPeriodo As Integer
+    Dim anioPeriodo As Integer
+    Dim tituloNomina As String
+
+    Dim anioAnterior As Integer
+    Dim tipoAnterior As Integer
+    Dim quinAnterior As Integer
+    Dim fechaAnterior As Variant
+
+    Dim archAnteriorSalida As String
+    Dim cmpAnteriorSalida As String
+    Dim finalAnterior As Long
+
+    Dim ventana As Form
+    Dim descripcionError As String
+
+    If Not CargaCorrecta Then Exit Sub
+    If limite = 0 Then Exit Sub
+    If mProcesandoSalida Then Exit Sub
+
+    'No reutilizar una captura que pudiera estar abierta
+    For Each ventana In Forms
+        Select Case ventana.name
+            Case "Form8", "Poliza", "NOMCF2", "TREXC", "AJTECH"
+                MsgBox "Cierre los formularios de captura o salida.", vbInformation, "Visor de nomina"
+                Exit Sub
+        End Select
+    Next ventana
+
+    If Not PrepararPeriodoSalida(accion, fechaPago, mesPeriodo, quincenaPeriodo, anioPeriodo, tituloNomina) Then
+        Exit Sub
+    End If
+
+    anioAnterior = empresa.ao
+    tipoAnterior = Module3.N_ormal
+    quinAnterior = QUIN
+    fechaAnterior = MiFecha
+    archAnteriorSalida = Module4.Arch
+    cmpAnteriorSalida = Module4.Arch1
+    finalAnterior = final
+
+    On Error GoTo ErrorSalida
+
+    mProcesandoSalida = True
+    SalidaDesdeVisor = True
+    Load Form8
+
+    Form8.EjecutarSalidaVisor ConNom1, limite, mRutaNominaVista, accion, claveObra, fechaPago, mesPeriodo, quincenaPeriodo, anioPeriodo, tituloNomina
+    GoTo Salida
+
+ErrorSalida:
+    descripcionError = Err.Description
+Salida:
+    On Error Resume Next
+
+    Unload Form8
+
+    empresa.ao = anioAnterior
+    Module3.N_ormal = tipoAnterior
+    QUIN = quinAnterior
+    MiFecha = fechaAnterior
+
+    Module4.Arch = archAnteriorSalida
+    Module4.Arch1 = cmpAnteriorSalida
+    final = finalAnterior
+
+    VisorTieneCMP = False
+    SalidaDesdeVisor = False
+    mProcesandoSalida = False
+
+    On Error GoTo 0
+
+    If descripcionError <> "" Then
+        MsgBox descripcionError, vbExclamation, "Visor de nomina"
+    End If
+
+End Sub
+
+Private Sub mnuBanamexVisor_Click()
+    EjecutarSalida "BANAMEX"
+End Sub
+
+Private Sub mnuDistribucionVisor_Click()
+    EjecutarSalida "DISTRIBUCION"
+End Sub
+
+Private Sub mnuCFDIVisor_Click()
+    EjecutarSalida "CFDI"
+End Sub
+
+Private Sub mnuNominaTotalVisor_Click()
+    EjecutarSalida "NOMINA", 10001
+End Sub
+
+Private Sub mnuTodasObrasVisor_Click()
+    EjecutarSalida "NOMINA", 10002
+End Sub
+
+Private Sub mnuOficinaVisor_Click()
+    EjecutarSalida "NOMINA", 9000
+End Sub
+
+Private Sub mnuObraVisor_Click(Index As Integer)
+    EjecutarSalida "NOMINA", Val(mnuObraVisor(Index).Caption)
+End Sub
+
+Private Sub mnuRecibosTodosVisor_Click()
+    EjecutarSalida "RECIBOS"
+End Sub
+
+Private Sub mnuRecibosIndVisor_Click()
+    EjecutarSalida "RECIBOS_IND"
+End Sub
+
+Private Sub mnuChequesTodosVisor_Click()
+    EjecutarSalida "CHEQUES"
+End Sub
+
+Private Sub mnuChequesIndVisor_Click()
+    EjecutarSalida "CHEQUES_IND"
+End Sub
+
+Private Sub mnuAjustarChequeVisor_Click()
+    EjecutarSalida "AJUSTAR_CHEQUES"
+End Sub
+
+Private Sub mnuDirectorioObraVisor_Click()
+    EjecutarSalida "DIRECTORIO_OBRA"
+    CargarMenuObrasVisor
+End Sub
+
+Private Sub mnuDetalleVisor_Click()
+    EjecutarSalida "DETALLE"
+End Sub
+
+Private Sub CargarMenuObrasVisor()
+
+    Dim canal As Integer
+    Dim r As Long
+    Dim id As Long
+    Dim i As Integer
+    Dim indice As Integer
+    Dim totalMaestro As Long
+
+    Dim datosObra As ob
+    Dim obrasEncontradas As Object
+    Dim clave As String
+
+    On Error GoTo Salida
+
+    For i = mnuObraVisor.UBound To 1 Step -1
+        Unload mnuObraVisor(i)
+    Next i
+
+    Set obrasEncontradas = CreateObject("Scripting.Dictionary")
+    canal = AbrirLecturaLocal("maestro.dno", Len(datosObra))
+    If canal = 0 Then Exit Sub
+
+    totalMaestro = LOF(canal) \ Len(datosObra)
+
+    For r = 1 To limite
+        If IdRegistroValido(ConNom1.TextMatrix(r, 0), id) Then
+            If id <= totalMaestro Then
+                Get #canal, id, datosObra
+                If datosObra.O_1 > 0 And _
+                   datosObra.O_1 < 9000 And _
+                   datosObra.O_2 = 0 And _
+                   datosObra.por_1 = 100 Then
+                    clave = CStr(datosObra.O_1)
+
+                    If Not obrasEncontradas.Exists(clave) Then
+                        obrasEncontradas.Add clave, True
+                        indice = indice + 1
+
+                        Load mnuObraVisor(indice)
+
+                        mnuObraVisor(indice).Caption = clave
+                        mnuObraVisor(indice).Visible = True
+                    End If
+                End If
+            End If
+        End If
+    Next r
+
+Salida:
+    On Error Resume Next
+    If canal > 0 Then Close #canal
+
+End Sub
+
+

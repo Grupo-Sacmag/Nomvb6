@@ -163,193 +163,54 @@ End Sub
 Sub ArchCorr()
 
     Dim id As Long
-    Dim otrosVacios As OtrasCh
+    Dim campo As Integer
+
+    Dim originales(1 To 16) As String
+    Dim nuevos(1 To 16) As String
+    Dim cambios(1 To 16) As Boolean
+
+    Dim nombreEsperado As String
     Dim descripcionError As String
 
     On Error GoTo ErrorGuardar
 
     If Not CeldaPersonalEditable() Then Exit Sub
 
+    If StrComp(CurDir$, Form1.Dir1.Path, vbTextCompare) <> 0 Then
+        Err.Raise vbObjectError + 985, , "El directorio de empresa ha cambiado."
+    End If
+
     If Not IdRegistroValido(ListPer.TextMatrix(ListPer.Row, 0), id) Then Exit Sub
-    rgtro = id
-    If id > CantidadRegistrosLocal("personal.dno", Len(personal)) Then Exit Sub
 
-    If ListPer.Col >= 7 And ListPer.Col <= 9 Then
-        If Trim$(ListPer.Text) <> "" Then
-            If Not IsNumeric(ListPer.Text) Then
-                ListPer.Text = ValorAnt
-                TexEdicion.Text = ValorAnt
-                Exit Sub
-            End If
-        End If
+    campo = CampoEdicionPersonal()
+
+    If campo = 0 Then Exit Sub
+
+    originales(campo) = CStr(ValorAnt)
+    nuevos(campo) = ListPer.Text
+
+    If originales(campo) = nuevos(campo) Then Exit Sub
+    cambios(campo) = True
+    nombreEsperado = TextoFicha(ListPer.TextMatrix(ListPer.Row, 1))
+    GuardarCamposPersonal id, originales, nuevos, cambios, nombreEsperado
+    
+    If CampoNumericoFicha(campo) Then
+        ListPer.Text = Format$(CCur(nuevos(campo)), z2$)
+    Else
+        ListPer.Text = nuevos(campo)
     End If
-
-    If ListPer.Text = CStr(ValorAnt) Then Exit Sub
-    Close 1, 3
-    Open "personal.dno" For Random As #1 Len = Len(personal)
-    Get #1, id, personal
-    Open "PerOtre.dno" For Random As #3 Len = Len(Otros_Rgtros)
-
-    LSet Otros_Rgtros = otrosVacios
-
-    If id <= LOF(3) \ Len(Otros_Rgtros) Then
-        Get #3, id, Otros_Rgtros
-    End If
-
-    Select Case ListPer.Col
-        Case 0, 1
-            Rem nada
-        Case 2
-            personal.RFC = ListPer.Text
-            Put #1, id, personal
-        Case 3
-            Otros_Rgtros.curp = ListPer.Text
-            Put #3, id, Otros_Rgtros
-        Case 4
-            personal.imss = Replace(LTrim(ListPer.Text), "-", "")
-            Put #1, id, personal
-        Case 5
-            If ListPer.Text <> "" Then
-                Mes = Mid(ListPer.Text, 4, 2)
-                yea = Mid(ListPer.Text, 7, 4)
-                dia = Left(ListPer.Text, 2)
-                
-                If (Mes < 1) Or (Mes > 12) Then
-                    MsgBox "Mes invalido "
-                    Tex_Edicion = ValorAnt
-                    ListPer.Text = ValorAnt
-                    GoTo salte5
-                End If
-                
-                If (dia < 1) Or (dia > dd(Mes)) Then
-                    MsgBox "dia invalido "
-                    Tex_Edicion = ValorAnt
-                    ListPer.Text = ValorAnt
-                    GoTo salte5
-                End If
-                
-                If (yea < 0) Or (yea > empresa.ao) Then
-                    MsgBox "Año invalido "
-                    Tex_Edicion = ValorAnt
-                    ListPer.Text = ValorAnt
-                    GoTo salte5
-                End If
-            
-            End If
-            personal.fal = ListPer.Text
-            Put #1, id, personal
-salte5:
-        Case 6
-            If ListPer.Text <> "" Then
-                Mes = Mid(ListPer.Text, 4, 2)
-                yea = Mid(ListPer.Text, 7, 4)
-                dia = Left(ListPer.Text, 2)
-                
-                If (Mes < 1) Or (Mes > 12) Then
-                    MsgBox "Mes invalido "
-                    Tex_Edicion = ValorAnt
-                    ListPer.Text = ValorAnt
-                    GoTo salte6
-                End If
-                
-                If (dia < 1) Or (dia > dd(Mes)) Then
-                    MsgBox "dia invalido "
-                    Tex_Edicion = ValorAnt
-                    ListPer.Text = ValorAnt
-                    GoTo salte6
-                End If
-                
-                If (yea < 1900) Or (yea > empresa.ao) Then
-                    MsgBox "Año invalido "
-                    Tex_Edicion = ValorAnt
-                    ListPer.Text = ValorAnt
-                    GoTo salte6
-                End If
-            End If
-            
-            personal.fab = ListPer.Text
-            Put #1, id, personal
-salte6:
-        Case 7
-            If ListPer.Text = "" Then ListPer.Text = 0
-                personal.ingr = ListPer.Text
-                ListPer.Text = Format(ListPer.Text, z2$)
-                If personal.ingr > 0 Then
-                yea = Mid(personal.fal, 7, 4)
-                If yea < 1900 Then
-                    MsgBox "La fecha de ingreso no es correcta, no es posible calcular el salario integrado"
-                Else
-                    antig = CalcularAntiguedad(personal.fal)
-                    facto = 0
-                    factor antig, facto
-                    personal.integrado = (personal.ingr * facto) + personal.viat + personal.otras
-                    If personal.integrado > (empresa.sm * 25) Then personal.integrado = (empresa.sm * 25)
-                        ListPer.TextMatrix(ListPer.Row, 10) = Format(personal.integrado, z2$)
-                    End If
-            End If
-            Put #1, id, personal
-        Case 8
-            If ListPer.Text = "" Then ListPer.Text = 0
-                personal.viat = ListPer.Text
-                ListPer.Text = Format(ListPer.Text, z2$)
-                yea = Mid(personal.fal, 7, 4)
-            
-                If yea < 1900 Then
-                    MsgBox "La fecha de ingreso no es correcta, no es posible calcular el salario integrado"
-                Else
-                    antig = CalcularAntiguedad(personal.fal)
-                    facto = 0
-                    factor antig, facto
-                    personal.integrado = (personal.ingr * facto) + personal.viat + personal.otras
-                    If personal.integrado > (empresa.sm * 25) Then personal.integrado = (empresa.sm * 25)
-                    ListPer.TextMatrix(ListPer.Row, 10) = Format(personal.integrado, z2$)
-                End If
-                
-            Put #1, id, personal
-            
-        Case 9
-            If ListPer.Text = "" Then ListPer.Text = 0
-            personal.otras = ListPer.Text
-            ListPer.Text = Format(ListPer.Text, z2$)
-            yea = Mid(personal.fal, 7, 4)
-            
-            If yea < 1900 Then
-                MsgBox "La fecha de ingreso no es correcta, no es posible calcular el salario integrado"
-            Else
-                antig = CalcularAntiguedad(personal.fal)
-                facto = 0
-                factor antig, facto
-                personal.integrado = (personal.ingr * facto) + personal.viat + personal.otras
-                If personal.integrado > (empresa.sm * 25) Then personal.integrado = (empresa.sm * 25)
-                ListPer.TextMatrix(ListPer.Row, 10) = Format(personal.integrado, z2$)
-            End If
-            
-            Put #1, id, personal
-        Case 10
-            MsgBox "No es posible modificar el salario Integrado "
-            Tex_Edicion = ValorAnt
-            ListPer.Text = ValorAnt
-            End Select
-
     ValorAnt = ListPer.Text
     TexEdicion.Text = ListPer.Text
-
-    GoTo Salida
+    Exit Sub
 
 ErrorGuardar:
     descripcionError = Err.Description
     ListPer.Text = ValorAnt
     TexEdicion.Text = ValorAnt
-
-Salida:
-    On Error Resume Next
-    Close 1, 3
-    On Error GoTo 0
-    If descripcionError <> "" Then
-        MsgBox "No fue posible actualizar el registro." & vbCrLf & descripcionError, vbExclamation, "Edicion de personal"
-    End If
+    MsgBox "No fue posible actualizar el empleado." & vbCrLf & descripcionError, vbExclamation, "Edicion de personal"
 
 End Sub
+
 Sub pertit()
     fontviejo = Printer.FontSize
     Printer.FontSize = 10
@@ -1035,18 +896,28 @@ Private Sub TexEdicion_Change()
 End Sub
 
 Private Sub TexEdicion_KeyPress(KeyAscii As Integer)
+    Dim campo As Integer
+
     If Not CeldaPersonalEditable() Then
         KeyAscii = 0
         Exit Sub
     End If
-    
+
+    campo = CampoEdicionPersonal()
+
+    If campo = 0 Then
+        KeyAscii = 0
+        Exit Sub
+    End If
+
+    FiltrarTeclaFicha TexEdicion, KeyAscii, campo
+
     Select Case KeyAscii
         Case 13
             KeyAscii = 0
             ListPer.Text = UCase$(Trim$(TexEdicion.Text))
             ArchCorr
             ListPer.SetFocus
-            
         Case 27
             KeyAscii = 0
             TexEdicion.Text = ValorAnt
@@ -1151,4 +1022,25 @@ Private Sub Text1_KeyPress(KeyAscii As Integer)
     End If
 End Sub
 
-' comentario
+Private Function CampoEdicionPersonal() As Integer
+    Select Case ListPer.Col
+        Case 2
+            CampoEdicionPersonal = 3  'RFC
+        Case 3
+            CampoEdicionPersonal = 4  'CURP
+        Case 4
+            CampoEdicionPersonal = 8  'NSS
+        Case 5
+            CampoEdicionPersonal = 1  'Fecha alta
+        Case 6
+            CampoEdicionPersonal = 2  'Fecha baja
+        Case 7
+            CampoEdicionPersonal = 9  'Salario diario
+        Case 8
+            CampoEdicionPersonal = 10 'O.F.
+        Case 9
+            CampoEdicionPersonal = 11 'Otros ingresos
+        Case Else
+            CampoEdicionPersonal = 0
+    End Select
+End Function

@@ -112,17 +112,23 @@ Private Sub ArCfAbr_Click()
 
     Dim fp As Integer
     Dim fc As Integer
+    Dim fo As Integer
 
     Dim registro As Long
     Dim totalPersonal As Long
     Dim totalCFDI As Long
+    Dim totalOtros As Long
 
     Dim p As per
     Dim c As EMP_1
+    Dim o As OtrasCh
+
     Dim cfdiVacio As EMP_1
+    Dim otrosVacios As OtrasCh
 
     Dim nombre As String
     Dim descripcionError As String
+    Dim mostrar As Boolean
 
     On Error GoTo ErrorCarga
 
@@ -133,49 +139,88 @@ Private Sub ArCfAbr_Click()
 
     fp = AbrirLecturaLocal("personal.dno", Len(p))
     fc = AbrirLecturaLocal("Perscfdi.dno", Len(c))
+    fo = AbrirLecturaLocal("PerOtre.dno", Len(o))
 
     If fp = 0 Then GoTo Salida
 
     totalPersonal = LOF(fp) \ Len(p)
+
     totalCFDI = 0
+    totalOtros = 0
 
     If fc > 0 Then
         totalCFDI = LOF(fc) \ Len(c)
     End If
-
+    
+    If fo > 0 Then
+        totalOtros = LOF(fo) \ Len(o)
+    End If
+    
     For registro = 1 To totalPersonal
         Get #fp, registro, p
         nombre = Trim$(TextoLocal(p.nom) & " " & TextoLocal(p.ape1) & " " & TextoLocal(p.ape2))
 
-        'Omitir posiciones vacias
-        If nombre <> "" Then
-            LSet c = cfdiVacio
-            If fc > 0 Then
-                If registro <= totalCFDI Then
-                    Get #fc, registro, c
-                End If
+        'Omitir posiciones sin empleado
+        If nombre = "" Then GoTo SiguienteEmpleadoCFDI
+
+        'Limpiar estructuras del empleado anterior
+        LSet c = cfdiVacio
+        LSet o = otrosVacios
+
+        'Recuperar datos complementarios CFDI
+        If fc > 0 Then
+            If registro <= totalCFDI Then
+                Get #fc, registro, c
             End If
-            PCpCfdi.AddItem Format$(registro, "####0") & vbTab & nombre & vbTab & TextoLocal(c.Direccion) & vbTab & TextoLocal(c.Colonia) & vbTab & TextoLocal(c.Ciudad) & vbTab & TextoLocal(c.Estado) & _
-                vbTab & TextoLocal(c.Delegacion) & vbTab & TextoLocal(c.Cpostal) & vbTab & TextoLocal(c.correo)
         End If
+
+        'Recuperar CURP y otros datos
+        If fo > 0 Then
+            If registro <= totalOtros Then
+                Get #fo, registro, o
+            End If
+        End If
+
+        'Determinar si el empleado tiene informacion
+        mostrar = MostrarPersonalCFDI(c.Direccion, c.Colonia, c.Ciudad, c.Estado, c.Delegacion, c.Cpostal, c.correo, p.RFC, o.curp, p.imss)
+
+        'Mostrar tambien las altas nuevas de SIA
+        If Not mostrar Then
+            If TextoLocal(p.fab) = "" Then
+                mostrar = EsAltaSIAEnSesion(registro, nombre)
+            End If
+        End If
+        If Not mostrar Then GoTo SiguienteEmpleadoCFDI
+
+        PCpCfdi.AddItem Format$(registro, "####0") & vbTab & nombre & vbTab & TextoLocal(c.Direccion) & vbTab & TextoLocal(c.Colonia) & vbTab & TextoLocal(c.Ciudad) & vbTab & TextoLocal(c.Estado) & vbTab & TextoLocal(c.Delegacion) & vbTab & TextoLocal(c.Cpostal) & vbTab & TextoLocal(c.correo)
+
+SiguienteEmpleadoCFDI:
     Next registro
     GoTo Salida
 
 ErrorCarga:
     descripcionError = Err.Description
+
 Salida:
     On Error Resume Next
+
     If fp > 0 Then Close #fp
     If fc > 0 Then Close #fc
+    If fo > 0 Then Close #fo
+
     If PCpCfdi.Rows > 1 Then
         PCpCfdi.FixedRows = 1
     End If
+
     PCpCfdi.Redraw = True
+
     On Error GoTo 0
+
     If descripcionError <> "" Then
         MsgBox descripcionError, vbExclamation, "Datos complementarios"
     End If
 End Sub
+
 Private Sub ArCfGuarda_Click()
 Dim EmpNum As Long
 Dim totalPersonal As Long
@@ -320,6 +365,7 @@ Private Sub Form_Load()
     Else
         Me.Caption = "Datos complementarios de Personal - " & EmpresaSIA(emp)
     End If
+    
     ArCfAbr_Click
 End Sub
 
@@ -374,4 +420,25 @@ Private Sub pcpcfdi_LeaveCell()
    PCpCfdi.CellBackColor = vbWhite
 End Sub
 
-' comentario
+Private Function MostrarPersonalCFDI(ByVal Direccion As String, ByVal Colonia As String, ByVal Ciudad As String, ByVal Estado As String, ByVal Delegacion As String, ByVal codigoPostal As String, ByVal correo As String, _
+    ByVal RFC As String, ByVal curp As String, ByVal nss As String) As Boolean
+
+    MostrarPersonalCFDI = False
+
+    If TextoFicha(Direccion) <> "" Then GoTo mostrar
+    If TextoFicha(Colonia) <> "" Then GoTo mostrar
+    If TextoFicha(Ciudad) <> "" Then GoTo mostrar
+    If TextoFicha(Estado) <> "" Then GoTo mostrar
+    If TextoFicha(Delegacion) <> "" Then GoTo mostrar
+    If TextoFicha(codigoPostal) <> "" Then GoTo mostrar
+    If TextoFicha(correo) <> "" Then GoTo mostrar
+
+    If TextoFicha(RFC) <> "" Then GoTo mostrar
+    If TextoFicha(curp) <> "" Then GoTo mostrar
+    If TextoFicha(nss) <> "" Then GoTo mostrar
+
+    Exit Function
+
+mostrar:
+    MostrarPersonalCFDI = True
+End Function

@@ -43,6 +43,11 @@ Sub reng()
 Dim c_per As Integer 'contador percepciones
 Dim c_ded As Integer 'contador de deducciones
 
+If SalidaDesdeVisor Then
+    rengVisor
+    Exit Sub
+End If
+
 t_per = 0
 t_ded = 0
 c_per = 0
@@ -285,4 +290,72 @@ t_extded = t_ded - isr12
 
 End Sub
 
-' comentario
+Private Sub rengVisor()
+
+    With Form8.ConNom1
+
+        sue3 = ImporteVisor(.TextMatrix(I7, 3))
+
+        agui5 = 0
+        ptu_1 = 0
+        ptu_2 = 0
+        ptu_3 = 0
+
+        If N_ormal = 1 Then
+            agui5 = ImporteVisor(.TextMatrix(I7, 5))
+            ptu_1 = ImporteVisor(.TextMatrix(I7, 6))
+        End If
+
+        via7 = ImporteVisor(.TextMatrix(I7, 7))
+        pva8 = ImporteVisor(.TextMatrix(I7, 8))
+        otr9 = ImporteVisor(.TextMatrix(I7, 9))
+        pee10 = ImporteVisor(.TextMatrix(I7, 10))
+
+        isr12 = ImporteVisor(.TextMatrix(I7, 12))
+        sub13 = -ImporteVisor(.TextMatrix(I7, 13))
+
+        ims14 = ImporteVisor(.TextMatrix(I7, 14))
+        pre15 = ImporteVisor(.TextMatrix(I7, 15))
+        fon16 = ImporteVisor(.TextMatrix(I7, 16))
+        pea17 = ImporteVisor(.TextMatrix(I7, 17))
+        ifv18 = ImporteVisor(.TextMatrix(I7, 18))
+
+        If sub13 < 0 Then
+            Err.Raise vbObjectError + 915, , "Revise el signo del subsidio archivado."
+        End If
+
+        'Totales del visor, sin aplicar tarifas fiscales
+        t_per = ImporteVisor(.TextMatrix(I7, 11)) + sub13
+        t_ded = ImporteVisor(.TextMatrix(I7, 19)) + sub13
+        T_neto = ImporteVisor(.TextMatrix(I7, 20))
+        t_grav = ImporteVisor(.TextMatrix(I7, 11)) - pee10
+
+        t_ext = pee10
+        t_oded = t_ded - isr12
+        t_extded = t_oded
+        t_oi = 0
+        t_gravded = 0
+
+        'Subsidio causado originalmente
+        subc13 = 0
+
+        If Not ExisteCMPVisor(CLng(.TextMatrix(I7, 0))) Then
+            Err.Raise vbObjectError + 916, , "No existe el complemento original de impuestos."
+        End If
+
+        Get #14, CLng(.TextMatrix(I7, 0)), nom_com
+        subc13 = nom_com.subdio
+
+        If ImporteVisor(.TextMatrix(I7, 4)) <> 0 Then
+            Err.Raise vbObjectError + 917, , "La nomina contiene horas extras sin mapeado CFDI."
+        End If
+        If N_ormal = 0 Then
+            If ImporteVisor(.TextMatrix(I7, 5)) <> 0 Or ImporteVisor(.TextMatrix(I7, 6)) <> 0 Then
+                Err.Raise vbObjectError + 918, , "La nomina contiene horas extras sin mapeado CFDI."
+            End If
+        End If
+        If t_per - t_ded <> T_neto Then
+            Err.Raise vbObjectError + 919, , "Los totales archivados no coinciden."
+        End If
+    End With
+End Sub
