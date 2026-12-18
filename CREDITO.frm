@@ -198,7 +198,10 @@ If cem > 0 Then
 
 End Sub
 
-
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
 
 Private Sub Form_Resize()
     Form7.Width = connom1.Width + 1400

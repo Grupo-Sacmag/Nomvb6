@@ -70,6 +70,12 @@ Private Sub Form_Load()
      Next W
     
 End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub Examinar_Click(Index As Integer)
    Select Case Index
       Case 0

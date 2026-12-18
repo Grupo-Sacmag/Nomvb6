@@ -107,6 +107,12 @@ Private Sub Form_Load()
     Rem NomPol.ColWidth(10) = 3200: NomPol.CellFontBold = True
     
 End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Sub ColDefine()
     NomPol.Row = 0
     NomPol.Col = 0: NomPol.ColWidth(0) = 600:  NomPol.CellAlignment = 4: NomPol.Text = "Cuenta"

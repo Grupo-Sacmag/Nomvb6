@@ -119,7 +119,6 @@ Private Sub ReleaseObjects(o_Excel As Object, o_Libro As Object, o_Hoja As Objec
     If Not o_Hoja Is Nothing Then Set o_Hoja = Nothing
 End Sub
 
-
 Private Sub Form_Load()
     Dim Folio As Long, NumerodePersonal As Long, serie As String, Nombrey As String
     Dim Sub_total As Currency, Des_cto As Currency, Gravado As Currency, ConNomina As Currency
@@ -262,6 +261,11 @@ Private Sub Form_Load()
     Next I7
     Get 10, 1, EmpCFDI: EmpCFDI.Folio = Folio: Put 10, 1, EmpCFDI
     Close 7, 9, 10
+End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
 End Sub
 
 Private Sub NCfEdCop_Click()

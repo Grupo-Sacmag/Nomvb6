@@ -208,4 +208,8 @@ Private Sub Form_Load()
     AJTE.GridColor = vbRed
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
 ' comentario

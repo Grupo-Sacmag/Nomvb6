@@ -408,6 +408,11 @@ ErrorCargaVisor:
     Err.Raise vbObjectError + 924, , Err.Description
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Public Function ObtenerCorreo(ByVal RFC As String) As String
 
     Dim oRS As ADODB.Recordset
@@ -674,7 +679,7 @@ On Error GoTo ErrorHandler
     '6 7 CIUDAD
         NOMCF2.NOMCF.TextMatrix(I7, 5) = Trim(Empleado_1.Ciudad):
     '7 8 ESTADO
-        NOMCF2.NOMCF.TextMatrix(I7, 6) = Trim(Empleado_1.estado):
+        NOMCF2.NOMCF.TextMatrix(I7, 6) = Trim(Empleado_1.Estado):
     '8 9 DELEGACION
         NOMCF2.NOMCF.TextMatrix(I7, 7) = Trim(Empleado_1.Delegacion):
     '9 10 CP

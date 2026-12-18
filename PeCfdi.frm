@@ -42,8 +42,8 @@ Begin VB.Form PeCfdi
    End
    Begin VB.Menu ArCf 
       Caption         =   "&Archivo"
-      Begin VB.Menu DB 
-         Caption         =   "&DB"
+      Begin VB.Menu SincronizarSIA 
+         Caption         =   "Sincronizar SIA"
       End
       Begin VB.Menu ArCfAbr 
          Caption         =   "&Abrir"
@@ -184,12 +184,15 @@ Private Sub ArCfAbr_Click()
         'Determinar si el empleado tiene informacion
         mostrar = MostrarPersonalCFDI(c.Direccion, c.Colonia, c.Ciudad, c.Estado, c.Delegacion, c.Cpostal, c.correo, p.RFC, o.curp, p.imss)
 
-        'Mostrar tambien las altas nuevas de SIA
+        'Conservar visibles los empleados pendientes de complementar en las empresas autorizadas para SIA.
         If Not mostrar Then
-            If TextoLocal(p.fab) = "" Then
-                mostrar = EsAltaSIAEnSesion(registro, nombre)
+            If Not EsEmpresaLocal(emp) Then
+                If TextoFicha(p.fab) = "" Then
+                    mostrar = True
+                End If
             End If
         End If
+        
         If Not mostrar Then GoTo SiguienteEmpleadoCFDI
 
         PCpCfdi.AddItem Format$(registro, "####0") & vbTab & nombre & vbTab & TextoLocal(c.Direccion) & vbTab & TextoLocal(c.Colonia) & vbTab & TextoLocal(c.Ciudad) & vbTab & TextoLocal(c.Estado) & vbTab & TextoLocal(c.Delegacion) & vbTab & TextoLocal(c.Cpostal) & vbTab & TextoLocal(c.correo)
@@ -254,15 +257,19 @@ Private Sub ArCfSale_Click()
    Unload PeCfdi
 End Sub
 
-Private Sub DB_Click()
+Private Sub SincronizarSIA_Click()
+
     If EsEmpresaLocal(emp) Then Exit Sub
-    Me.Caption = "Sincronizando datos con SIA..."
+
+    Me.Caption = "Sincronizando personal con SIA..."
     Me.Refresh
 
-    If SincronizarPersonalSIA(True) Then
+    If SincronizarPersonalSIA() Then
         ArCfAbr_Click
     End If
+
     Me.Caption = "Datos complementarios de Personal - " & EmpresaSIA(emp)
+
 End Sub
 
 Private Sub EdCfCopia_Click()
@@ -358,7 +365,7 @@ End Sub
 
 Private Sub Form_Load()
     Col_Def
-    DB.Visible = Not EsEmpresaLocal(emp)
+    SincronizarSIA.Visible = Not EsEmpresaLocal(emp)
 
     If EsEmpresaLocal(emp) Then
         Me.Caption = "Datos complementarios de Personal - Modo local"
@@ -367,6 +374,11 @@ Private Sub Form_Load()
     End If
     
     ArCfAbr_Click
+End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
 End Sub
 
 Private Sub Form_Resize()

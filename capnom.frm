@@ -844,13 +844,15 @@ Dim empieza As Integer, termina As Integer, fpago As Integer
 Dim MiDía, qna As Integer, dia_pago As Integer
 Dim impto1 As Integer, imss1 As Integer, f As Long, ii As Long, ii1 As Long
 Dim exento As Currency, archiva_o, cuentaobra As Integer
-Dim requisito As Integer, comp_ti As String, clave As Integer
+Dim requisito As Integer, comp_ti As String, Clave As Integer
 Dim si_hay As Integer, operacion, lim_conta As Integer
 Dim fi_nm As Integer, anchopapel As Long, largopapel As Long
 Dim Entrada As String * 32, abre, caso, Salida, numerillo As Integer, lincam As Currency
 Dim Slinimpte As Currency, Slincam As Currency, Sabono As Integer
 Dim porc_apli As Currency, p_vacacional As Currency, Detener As Integer, Detener1 As Integer
 Dim PrincIngr As Long, PrincDesc As Long, Color_gris As Long, Nu_mero As Double, M_aximo As Long
+Dim idsSalida As Object
+
 Public subsidioParaElEmpleo As Currency
 
 Private mRutaNominaActiva As String
@@ -953,8 +955,13 @@ Manejo8:
 sale8:
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub RegistrarInicioNomina()
-    Dim datos As ControlFechaNomina
+    Dim Datos As ControlFechaNomina
     Dim fso As Object
     Dim detalleError As String
 
@@ -962,17 +969,17 @@ Private Sub RegistrarInicioNomina()
 
     mRutaNominaActiva = fso.BuildPath(Form1.Dir1.Path, Trim$(Arch$))
 
-    datos.Tipo = N_ormal
-    datos.Anio = empresa.ao
-    datos.Mes = meselegido
-    datos.DiaPago = dia_pago
-    datos.Quincena = QUIN
-    datos.fechaPago = CStr(MiFecha)
-    datos.CalculoAnual = cal_anual
-    datos.ExentoInicial = exento
-    datos.titulo = Label7.Caption
+    Datos.Tipo = N_ormal
+    Datos.anio = empresa.ao
+    Datos.Mes = meselegido
+    Datos.DiaPago = dia_pago
+    Datos.Quincena = QUIN
+    Datos.fechaPago = CStr(MiFecha)
+    Datos.CalculoAnual = cal_anual
+    Datos.ExentoInicial = exento
+    Datos.titulo = Label7.Caption
 
-    If Not RegistrarNuevaNomina(mRutaNominaActiva, datos, detalleError) Then
+    If Not RegistrarNuevaNomina(mRutaNominaActiva, Datos, detalleError) Then
         mRutaNominaActiva = ""
         Err.Raise vbObjectError + 701, "Control de nomina", "No fue posible registrar la creacion de la nomina." & vbCrLf & detalleError
     End If
@@ -1318,7 +1325,7 @@ Private Sub CapArch_Click(Index As Integer)
         For i = 1 To Len(Clbnx.Q1)
             If Mid(Clbnx.Q1, i, 1) = "-" Then
                 plastico = "01"
-                punto = i - 1
+                Punto = i - 1
                 Exit For
             End If
         Next i
@@ -1328,9 +1335,9 @@ Private Sub CapArch_Click(Index As Integer)
         claveban = Clbnx.Q1
         claveban = String(20 - Len(Trim(claveban)), "0") + claveban
     Else
-        numsuc = Left(Clbnx.Q1, punto)
+        numsuc = Left(Clbnx.Q1, Punto)
         numsuc = String(13 - Len(LTrim(numsuc)), "0") + numsuc
-        claveban = Mid(Clbnx.Q1, (punto + 2))
+        claveban = Mid(Clbnx.Q1, (Punto + 2))
         claveban = String(7 - Len(Trim(claveban)), "0") + claveban
     End If
     
@@ -1910,7 +1917,7 @@ Sub Mnunomobr_Click(Index As Integer)
             impr_nomina requisito
      End Select
 End Sub
-Sub impr_nomina(clave As Integer)
+Sub impr_nomina(Clave As Integer)
     For i = 1 To 10
         sum(i) = 0
     Next i
@@ -1939,10 +1946,10 @@ Sub impr_nomina(clave As Integer)
             For r = 1 To limite
                 li = r
                 rgtro = ConNom1.TextMatrix(li, 0)
-                If Not SalidaDesdeVisor Or clave <> 10001 Then
+                If Not SalidaDesdeVisor Or Clave <> 10001 Then
                     Get #8, rgtro, maestro
                 End If
-                Select Case clave
+                Select Case Clave
                     Case 10001
                         GoSub imprim_e
                     Case 10002
@@ -1965,7 +1972,7 @@ Sub impr_nomina(clave As Integer)
                     Case Else
                         If maestro.O_2 > 0 Then
                         Else
-                            If maestro.O_1 = clave Then
+                            If maestro.O_1 = Clave Then
                                 If maestro.por_1 = 100 Then
                                     GoSub imprim_e
                                 End If
@@ -5005,7 +5012,7 @@ Public Function CargarEdicionArchivada(ByVal rutaNomina As String) As Boolean
     If StrComp(rutaEmpresa, Form1.Dir1.Path, vbTextCompare) <> 0 Then
         GoTo SinPermiso
     End If
-    If datosControl.Anio <> empresa.ao Then
+    If datosControl.anio <> empresa.ao Then
         Err.Raise vbObjectError + 704, "Captura de Nomina", "La nomina corresponde a otro ejercicio."
     End If
 
@@ -5187,20 +5194,20 @@ ErrorCarga:
     MsgBox "No fue posible recuperar la nomina para modificacion." & vbCrLf & descripcionError, vbExclamation, "Captura de Nomina"
 End Function
 
-Private Sub AbrirArchivoSalida(ByVal archivo As String, ByVal canal As Integer, ByVal ancho As Long)
+Private Sub AbrirArchivoSalida(ByVal Archivo As String, ByVal canal As Integer, ByVal ancho As Long)
 
-    If Dir$(archivo) = "" Then
-        Err.Raise vbObjectError + 902, , "No existe el archivo " & archivo
+    If Dir$(Archivo) = "" Then
+        Err.Raise vbObjectError + 902, , "No existe el archivo " & Archivo
     End If
 
-    Open archivo For Random Access Read As #canal Len = ancho
+    Open Archivo For Random Access Read As #canal Len = ancho
 
     If LOF(canal) Mod ancho <> 0 Then
-        Err.Raise vbObjectError + 903, , "Archivo incompleto: " & archivo
+        Err.Raise vbObjectError + 903, , "Archivo incompleto: " & Archivo
     End If
 End Sub
 
-Public Sub EjecutarSalidaVisor(ByVal origen As MSFlexGrid, ByVal totalEmpleados As Long, ByVal rutaNomina As String, ByVal accion As String, ByVal claveObra As Long, ByVal fechaPago As Date, ByVal mesPeriodo As Integer, _
+Public Sub EjecutarSalidaVisor(ByVal Origen As MSFlexGrid, ByVal totalEmpleados As Long, ByVal rutaNomina As String, ByVal accion As String, ByVal claveObra As Long, ByVal fechaPago As Date, ByVal mesPeriodo As Integer, _
     ByVal quincenaPeriodo As Integer, ByVal anioPeriodo As Integer, ByVal tituloNomina As String)
 
     Dim fso As Object
@@ -5221,6 +5228,20 @@ Public Sub EjecutarSalidaVisor(ByVal origen As MSFlexGrid, ByVal totalEmpleados 
     
     On Error GoTo ErrorSalida
     If Not SalidaDesdeVisor Then Exit Sub
+    
+    'Comprobar que existe una fila final de sumas.
+    If totalEmpleados < 1 Then Exit Sub
+    If Origen.Rows <> totalEmpleados + 2 Then
+        Err.Raise vbObjectError + 947, , "La estructura de la nomina consultada no es valida."
+    End If
+    
+    'La ultima fila no debe corresponder a un empleado.
+    If IdRegistroValido(Origen.TextMatrix(totalEmpleados + 1, 0), id) Then
+        Err.Raise vbObjectError + 948, , "La fila de sumas no se encuentra al final."
+    End If
+    
+    Set idsSalida = CreateObject("Scripting.Dictionary")
+    
     Set fso = CreateObject("Scripting.FileSystemObject")
     rutaEmpresa = fso.GetParentFolderName(rutaNomina)
     If StrComp(rutaEmpresa, CurDir$, vbTextCompare) <> 0 Then
@@ -5259,8 +5280,8 @@ Public Sub EjecutarSalidaVisor(ByVal origen As MSFlexGrid, ByVal totalEmpleados 
     inicio = 1
     fin = totalEmpleados
     If individual Then
-        inicio = origen.Row
-        fin = origen.RowSel
+        inicio = Origen.Row
+        fin = Origen.RowSel
         If inicio > fin Then
             auxiliar = inicio
             inicio = fin
@@ -5278,21 +5299,29 @@ Public Sub EjecutarSalidaVisor(ByVal origen As MSFlexGrid, ByVal totalEmpleados 
     ConNom1.Rows = totalEmpleados + 3
     
     For columna = 0 To 24
-        ConNom1.TextMatrix(0, columna) = origen.TextMatrix(0, columna)
+        ConNom1.TextMatrix(0, columna) = Origen.TextMatrix(0, columna)
     Next columna
     filaDestino = 0
     For filaOrigen = inicio To fin
         If individual Then
-            If origen.RowHeight(filaOrigen) = 0 Then
+            If Origen.RowHeight(filaOrigen) = 0 Then
                 GoTo SiguienteFila
             End If
         End If
-        If Not IdRegistroValido(origen.TextMatrix(filaOrigen, 0), id) Then
-            Err.Raise vbObjectError + 905, , "Identificador invalido en la nomina."
+        If Not IdRegistroValido(Origen.TextMatrix(filaOrigen, 0), id) Then
+            Err.Raise vbObjectError + 905, , "Identificador invalido en la fila " & filaOrigen
         End If
+        
+        'Impedir que un empleado se procese dos veces.
+        If idsSalida.Exists(CStr(id)) Then
+            Err.Raise vbObjectError + 949, , "El empleado " & id & " se encuentra duplicado en la nomina."
+        End If
+        
+        idsSalida.Add CStr(id), True
+        
         filaDestino = filaDestino + 1
         For columna = 0 To 24
-            ConNom1.TextMatrix(filaDestino, columna) = origen.TextMatrix(filaOrigen, columna)
+            ConNom1.TextMatrix(filaDestino, columna) = Origen.TextMatrix(filaOrigen, columna)
         Next columna
 
 SiguienteFila:
@@ -5404,7 +5433,7 @@ Salida:
     End If
 End Sub
 
-Private Function CampoNumericoBanamex(ByVal dato As String, ByVal longitud As Integer) As String
+Private Function CampoNumericoBanamex(ByVal dato As String, ByVal Longitud As Integer) As String
 
     dato = Trim$(Replace(dato, vbNullChar, ""))
 
@@ -5412,10 +5441,10 @@ Private Function CampoNumericoBanamex(ByVal dato As String, ByVal longitud As In
         Err.Raise vbObjectError + 910, , "Dato bancario numerico invalido."
     End If
 
-    If Len(dato) > longitud Then
+    If Len(dato) > Longitud Then
         Err.Raise vbObjectError + 911, , "Longitud de dato bancario incorrecta."
     End If
-    CampoNumericoBanamex = String$(longitud - Len(dato), "0") & dato
+    CampoNumericoBanamex = String$(Longitud - Len(dato), "0") & dato
 End Function
     
 Private Function ImporteBanamexVisor(ByVal importe As Currency) As String
@@ -5429,9 +5458,9 @@ End Function
 
 Private Sub GenerarBanamexVisor()
 
-    Dim datos As da_id
+    Dim Datos As da_id
 
-    Dim movimientos As Collection
+    Dim Movimientos As Collection
     Dim elemento As Variant
 
     Dim id As Long
@@ -5456,11 +5485,11 @@ Private Sub GenerarBanamexVisor()
 
     Dim linea As String
 
-    Set movimientos = New Collection
-    AbrirArchivoSalida "Empcomp.dno", 13, Len(datos)
-    ExigirRegistroSalida 13, 1, Len(datos), "Empcomp.dno"
+    Set Movimientos = New Collection
+    AbrirArchivoSalida "Empcomp.dno", 13, Len(Datos)
+    ExigirRegistroSalida 13, 1, Len(Datos), "Empcomp.dno"
     
-    Get #13, 1, datos
+    Get #13, 1, Datos
     Close #13
 
     If Not FechaSalidaValida(CStr(MiFecha), fecha) Then
@@ -5518,7 +5547,7 @@ Private Sub GenerarBanamexVisor()
         Else
             linea = linea & "NOMINA" & Space$(58) & String$(10, "0") & "100"
         End If
-        movimientos.Add linea
+        Movimientos.Add linea
         cantidad = cantidad + 1
         total = total + importe
         TREXC.Ex.AddItem cuenta & vbTab & Trim$(personal.nom) & vbTab & Trim$(personal.ape1) & vbTab & Trim$(personal.ape2) & vbTab & Format$(importe, "#,##0.00") & vbTab & CStr(id) & vbTab & " " & vbTab & Left$(Label7.Caption, 7) & vbTab & "Mismo dia" & vbTab & CStr(cantidad)
@@ -5537,8 +5566,8 @@ SiguienteEmpleado:
     Dim cargo As String
     Dim cierre As String
 
-    encabezado = "1" & CampoNumericoBanamex(datos.clte, 12) & Format$(fecha, "ddmmyy") & CampoNumericoBanamex(CStr(numeroQuincena), 4) & nombreEmpresa & "QUIN" & Space$(16) & "05" & Space$(40) & "B00"
-    cargo = "21001" & ImporteBanamexVisor(total) & "01" & CampoNumericoBanamex(datos.suc, 4) & CampoNumericoBanamex(datos.cta, 20) & Space$(20)
+    encabezado = "1" & CampoNumericoBanamex(Datos.clte, 12) & Format$(fecha, "ddmmyy") & CampoNumericoBanamex(CStr(numeroQuincena), 4) & nombreEmpresa & "QUIN" & Space$(16) & "05" & Space$(40) & "B00"
+    cargo = "21001" & ImporteBanamexVisor(total) & "01" & CampoNumericoBanamex(Datos.suc, 4) & CampoNumericoBanamex(Datos.cta, 20) & Space$(20)
     cierre = "4001" & CampoNumericoBanamex(CStr(cantidad), 6) & ImporteBanamexVisor(total) & "000001" & ImporteBanamexVisor(total)
 
     If MsgBox("Se generara el archivo quin.txt." & vbCrLf & "Pagos: " & cantidad & vbCrLf & "Total: " & Format$(total, "#,##0.00") & vbCrLf & "Registros sin cuenta o pago positivo: " & omitidos & vbCrLf & vbCrLf & _
@@ -5555,7 +5584,7 @@ SiguienteEmpleado:
     Print #11, encabezado
     Print #11, cargo
 
-    For Each elemento In movimientos
+    For Each elemento In Movimientos
         Print #11, CStr(elemento)
     Next elemento
     Print #11, cierre

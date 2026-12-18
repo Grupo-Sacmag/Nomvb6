@@ -89,7 +89,7 @@ Attribute VB_GlobalNameSpace = False
 Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
-Dim mensaje, titulo, valorpred, mivalor, temporal
+Dim Mensaje, titulo, valorpred, mivalor, temporal
 
 Private Sub ArGuard_Click()
     yavas = 0
@@ -288,6 +288,11 @@ If Dem > 0 Then
      connom1.Col = 1
      connom1.Appearance = flex3D
      
+End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
 End Sub
 
 Private Sub Form_Resize()

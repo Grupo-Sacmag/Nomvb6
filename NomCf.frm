@@ -262,6 +262,11 @@ Private Sub Form_Load()
     Close 7, 9, 10
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub NCfEdCop_Click()
       Dim Temporal1
  Clipboard.Clear

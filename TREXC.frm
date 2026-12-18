@@ -163,6 +163,11 @@ Private Sub Form_Load()
     Col_Def
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub EdCopiar_Click()
  Dim Temporal1
  Clipboard.Clear

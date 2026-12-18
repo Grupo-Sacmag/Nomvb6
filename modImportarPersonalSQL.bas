@@ -71,7 +71,7 @@ Private Function CoincideIdentidad(ByVal rs As ADODB.Recordset) As Boolean
     End If
 
     'RFC
-    valorLocal = Comparable(personal.rfc)
+    valorLocal = Comparable(personal.RFC)
     valorSQL = Comparable(TextoSQL(rs, "rfc"))
     If Len(valorLocal) > 0 And Len(valorSQL) > 0 Then
         If valorLocal <> valorSQL Then Exit Function
@@ -89,7 +89,7 @@ Private Function CoincideIdentidad(ByVal rs As ADODB.Recordset) As Boolean
     If Len(TextoLocal(personal.nom)) = 0 And _
        Len(TextoLocal(personal.ape1)) = 0 And _
        Len(TextoLocal(personal.ape2)) = 0 And _
-       Len(TextoLocal(personal.rfc)) = 0 And _
+       Len(TextoLocal(personal.RFC)) = 0 And _
        Len(TextoLocal(Otros_Rgtros.curp)) = 0 Then
 
         If Len(TextoLocal(personal.fal)) > 0 Or _
@@ -154,10 +154,10 @@ End Function
 'Permite verificar la copia temporal inmediatamente despues del Put.
 Private Function FirmaRegistroActual() As String
     FirmaRegistroActual = _
-        FirmaCampo(personal.nom) & FirmaCampo(personal.rfc) & _
-        FirmaCampo(Otros_Rgtros.curp) & FirmaCampo(Empleado_1.direccion) & _
-        FirmaCampo(Empleado_1.colonia) & FirmaCampo(Empleado_1.ciudad) & _
-        FirmaCampo(Empleado_1.estado) & FirmaCampo(Empleado_1.delegacion) & _
+        FirmaCampo(personal.nom) & FirmaCampo(personal.RFC) & _
+        FirmaCampo(Otros_Rgtros.curp) & FirmaCampo(Empleado_1.Direccion) & _
+        FirmaCampo(Empleado_1.Colonia) & FirmaCampo(Empleado_1.Ciudad) & _
+        FirmaCampo(Empleado_1.Estado) & FirmaCampo(Empleado_1.Delegacion) & _
         FirmaCampo(Empleado_1.Cpostal) & FirmaCampo(Empleado_1.correo) & _
         FirmaCampo(personal.ape1) & FirmaCampo(personal.ape2)
 End Function
@@ -182,10 +182,10 @@ Fallo:
     Err.Raise vbObjectError + 2010, , "No se pudo ampliar la copia temporal: " & ruta
 End Sub
 
-Private Function RegistroAuxiliarVacio(ByVal ruta As String, ByVal ancho As Long, ByVal id As Long, ByVal permitirEspacios As Boolean) As Boolean
+Private Function RegistroAuxiliarVacio(ByVal ruta As String, ByVal ancho As Long, ByVal id As Long, ByVal permitirEspacios As Boolean, Optional ByVal esBanco As Boolean = False) As Boolean
 
     Dim canal As Integer
-    Dim datos() As Byte
+    Dim Datos() As Byte
     Dim j As Long
 
     On Error GoTo Salida
@@ -204,14 +204,21 @@ Private Function RegistroAuxiliarVacio(ByVal ruta As String, ByVal ancho As Long
         GoTo Salida
     End If
 
-    ReDim datos(0 To ancho - 1)
+    ReDim Datos(0 To ancho - 1)
 
-    Get #canal, CLng(id - 1) * ancho + 1, datos
-
-    For j = LBound(datos) To UBound(datos)
-        If datos(j) <> 0 Then
+    Get #canal, CLng(id - 1) * ancho + 1, Datos
+    
+    'El cero representa una cuenta bancaria no capturada.
+    If esBanco Then
+        If TextoLocal(StrConv(Datos, vbUnicode)) = "0" Then
+            RegistroAuxiliarVacio = True
+            GoTo Salida
+        End If
+    End If
+    For j = LBound(Datos) To UBound(Datos)
+        If Datos(j) <> 0 Then
             If Not permitirEspacios Then GoTo Salida
-            If datos(j) <> 32 Then GoTo Salida
+            If Datos(j) <> 32 Then GoTo Salida
         End If
     Next j
     RegistroAuxiliarVacio = True
@@ -223,6 +230,8 @@ End Function
 
 'Devuelve la cantidad de empleados nuevos, por referencia. Errores: no se publica ningun archivo nuevo salvo que todas las copias temporales se hayan preparado correctamente.
 Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As Long, ByRef completados As Long, ByRef omitidos As Long)
+    Dim ultimoIDReal As Long
+    Dim filtroSQL As String
     Dim cmd As ADODB.Command
     Dim rs As ADODB.Recordset
     Dim sql As String
@@ -317,10 +326,24 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         totalAnterior = FileLen(originales(1)) \ anchos(1)
     End If
 
-    'Consulta exclusivamente de lectura
+    'Validar el limite de posiciones del sistema.
+    If totalAnterior > MAX_ID_IMPORTACION Then
+        Err.Raise vbObjectError + 2012, , "Personal.dno supera el limite de posiciones permitido."
+    End If
+    
+    'Determinar los registros que realmente requieren consulta.
+    etapaImportacion = "Identificando empleados pendientes"
+    
+    filtroSQL = FiltroCandidatosSIA(carpeta, ultimoIDReal)
+    
+    Debug.Print "Ultimo ID real: " & ultimoIDReal
+    Debug.Print "Posiciones fisicas: " & totalAnterior
+    
+    'Consulta exclusivamente de lectura y por empresa.
+    etapaImportacion = "Consultando empleados en SIA"
+    
     sql = "SELECT DISTINCT idNomina, rfc, curp, nombre, apellidoP, apellidoM, nombreDeVialidad, nombreColonia, nombreLocalidad, entidadFederativa, nombreMunicipio, cp, correoElectronico FROM datosSat " & _
-          "WHERE empresa = '" & Replace(empresaSAT, "'", "''") & "' AND idNomina IS NOT NULL ORDER BY idNomina"
-
+          "WHERE empresa = '" & Replace(empresaSAT, "'", "''") & "' " & "AND TRY_CONVERT(int, idNomina) BETWEEN 1 AND " & CStr(MAX_ID_IMPORTACION) & " " & "AND " & filtroSQL & " " & "ORDER BY idNomina"
     Set cmd = New ADODB.Command
 
     Set cmd.ActiveConnection = con
@@ -487,10 +510,10 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         Debug.Print "Nombre SQL, longitud: " & Len(TextoSQL(rs, "nombre"))
         Debug.Print "Apellido P SQL, longitud: " & Len(TextoSQL(rs, "apellidoP"))
         Debug.Print "Apellido M SQL, longitud: " & Len(TextoSQL(rs, "apellidoM"))
-        Debug.Print "Direccion local, longitud: " & Len(TextoLocal(Empleado_1.direccion))
+        Debug.Print "Direccion local, longitud: " & Len(TextoLocal(Empleado_1.Direccion))
         Debug.Print "Direccion SQL, longitud: " & Len(TextoSQL(rs, "nombreDeVialidad"))
         Debug.Print "Colonia SQL, longitud: " & Len(TextoSQL(rs, "nombreColonia"))
-        Debug.Print "Colonia local, longitud: " & Len(TextoLocal(Empleado_1.colonia))
+        Debug.Print "Colonia local, longitud: " & Len(TextoLocal(Empleado_1.Colonia))
         Debug.Print "Correo SQL, longitud: " & Len(TextoSQL(rs, "correoElectronico"))
         Debug.Print "Correo local, longitud: " & Len(TextoLocal(Empleado_1.correo))
         Debug.Print "====================================="
@@ -500,7 +523,7 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         ' OMITIR EMPLEADOS CON BAJA REGISTRADA
         '============================================================
         
-        If IsDate(TextoLocal(personal.fab)) Then
+        If TextoLocal(personal.fab) <> "" Then
             omitidos = omitidos + 1
             Debug.Print "ID " & CStr(id) & ": empleado con baja registrada. No se sincroniza."
             GoTo Siguiente
@@ -527,12 +550,21 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
             End If
         End If
         
-        habiaPersona = (Len(TextoLocal(personal.nom)) > 0 Or Len(TextoLocal(personal.ape1)) > 0 Or Len(TextoLocal(personal.ape2)) > 0 Or Len(TextoLocal(personal.rfc)) > 0)
+        habiaPersona = ExisteIdentidadSIA(personal, Otros_Rgtros)
+
+        'No reutilizar automaticamente posiciones historicas.
+        If Not habiaPersona Then
+            If id <= ultimoIDReal Then
+                omitidos = omitidos + 1
+                Debug.Print "ID " & id & ": posicion historica no reutilizable."
+                GoTo Siguiente
+            End If
+        End If
 
         'Proteger posiciones auxiliares de altas nuevas
         If Not habiaPersona Then
             For i = 2 To 6
-                If Not RegistroAuxiliarVacio(originales(i), anchos(i), id, (i = 2 Or i = 3 Or i = 5)) Then
+                If Not RegistroAuxiliarVacio(originales(i), anchos(i), id, (i = 2 Or i = 3 Or i = 5), (i = 5)) Then
                     omitidos = omitidos + 1
                     Debug.Print "ID " & id & ": posicion auxiliar ocupada."
 
@@ -557,7 +589,7 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         'En un empleado existente, DatoNuevo validara cada campo faltante individualmente sin impedir que se complete la direccion o el correo.
         
         If Not habiaPersona Then
-            If Len(sApe1) > Len(personal.ape1) Or Len(sApe2) > Len(personal.ape2) Or Len(sRFC) > Len(personal.rfc) Or Len(TextoSQL(rs, "curp")) > Len(Otros_Rgtros.curp) Then
+            If Len(sApe1) > Len(personal.ape1) Or Len(sApe2) > Len(personal.ape2) Or Len(sRFC) > Len(personal.RFC) Or Len(TextoSQL(rs, "curp")) > Len(Otros_Rgtros.curp) Then
                 omitidos = omitidos + 1
                 Debug.Print "ID " & id & ": identidad nueva excede el ancho del archivo local."
                 GoTo Siguiente
@@ -570,14 +602,14 @@ Public Sub ImportarPersonalDesdeSQL(ByVal empresaSAT As String, ByRef nuevos As 
         personal.nom = DatoNuevo(personal.nom, sNombre, Len(personal.nom), id, "nombre")
         personal.ape1 = DatoNuevo(personal.ape1, sApe1, Len(personal.ape1), id, "apellidoP")
         personal.ape2 = DatoNuevo(personal.ape2, sApe2, Len(personal.ape2), id, "apellidoM")
-        personal.rfc = DatoNuevo(personal.rfc, sRFC, Len(personal.rfc), id, "rfc")
+        personal.RFC = DatoNuevo(personal.RFC, sRFC, Len(personal.RFC), id, "rfc")
         Otros_Rgtros.curp = DatoNuevo(Otros_Rgtros.curp, TextoSQL(rs, "curp"), Len(Otros_Rgtros.curp), id, "curp")
 
-        Empleado_1.direccion = DatoNuevo(Empleado_1.direccion, TextoSQL(rs, "nombreDeVialidad"), Len(Empleado_1.direccion), id, "Direccion")
-        Empleado_1.colonia = DatoNuevo(Empleado_1.colonia, TextoSQL(rs, "nombreColonia"), Len(Empleado_1.colonia), id, "Colonia")
-        Empleado_1.ciudad = DatoNuevo(Empleado_1.ciudad, TextoSQL(rs, "nombreLocalidad"), Len(Empleado_1.ciudad), id, "Ciudad")
-        Empleado_1.estado = DatoNuevo(Empleado_1.estado, TextoSQL(rs, "entidadFederativa"), Len(Empleado_1.estado), id, "Estado")
-        Empleado_1.delegacion = DatoNuevo(Empleado_1.delegacion, TextoSQL(rs, "nombreMunicipio"), Len(Empleado_1.delegacion), id, "Delegacion")
+        Empleado_1.Direccion = DatoNuevo(Empleado_1.Direccion, TextoSQL(rs, "nombreDeVialidad"), Len(Empleado_1.Direccion), id, "Direccion")
+        Empleado_1.Colonia = DatoNuevo(Empleado_1.Colonia, TextoSQL(rs, "nombreColonia"), Len(Empleado_1.Colonia), id, "Colonia")
+        Empleado_1.Ciudad = DatoNuevo(Empleado_1.Ciudad, TextoSQL(rs, "nombreLocalidad"), Len(Empleado_1.Ciudad), id, "Ciudad")
+        Empleado_1.Estado = DatoNuevo(Empleado_1.Estado, TextoSQL(rs, "entidadFederativa"), Len(Empleado_1.Estado), id, "Estado")
+        Empleado_1.Delegacion = DatoNuevo(Empleado_1.Delegacion, TextoSQL(rs, "nombreMunicipio"), Len(Empleado_1.Delegacion), id, "Delegacion")
         Empleado_1.Cpostal = DatoNuevo(Empleado_1.Cpostal, TextoSQL(rs, "cp"), Len(Empleado_1.Cpostal), id, "Cpostal")
         Empleado_1.correo = DatoNuevo(Empleado_1.correo, TextoSQL(rs, "correoElectronico"), Len(Empleado_1.correo), id, "correo")
 
@@ -837,16 +869,16 @@ End Function
 
 Public Function EsAltaSIAEnSesion(ByVal id As Long, ByVal nombre As String) As Boolean
 
-    Dim clave As String
+    Dim Clave As String
 
     EsAltaSIAEnSesion = False
 
     If mAltasSIASesion Is Nothing Then Exit Function
 
-    clave = ClaveAltaSIA(id)
+    Clave = ClaveAltaSIA(id)
     
-    If mAltasSIASesion.Exists(clave) Then
-        EsAltaSIAEnSesion = (StrComp(CStr(mAltasSIASesion.Item(clave)), nombre, vbTextCompare) = 0)
+    If mAltasSIASesion.Exists(Clave) Then
+        EsAltaSIAEnSesion = (StrComp(CStr(mAltasSIASesion.Item(Clave)), nombre, vbTextCompare) = 0)
     End If
 End Function
 
@@ -863,3 +895,138 @@ Private Sub RegistrarAltasSIASesion(ByRef altas() As String, ByVal maxID As Long
         End If
     Next id
 End Sub
+
+Private Function ExisteIdentidadSIA(ByRef p As per, ByRef o As OtrasCh) As Boolean
+    ExisteIdentidadSIA = TextoLocal(p.nom) <> "" Or TextoLocal(p.ape1) <> "" Or TextoLocal(p.ape2) <> "" Or TextoLocal(p.RFC) <> "" Or TextoLocal(o.curp) <> ""
+End Function
+
+Private Function ExisteRegistroPersonalSIA(ByRef p As per, ByRef o As OtrasCh) As Boolean
+    ExisteRegistroPersonalSIA = ExisteIdentidadSIA(p, o) Or TextoLocal(p.imss) <> "" Or TextoLocal(p.fal) <> "" Or TextoLocal(p.fab) <> "" Or p.ingr <> 0 Or p.viat <> 0 Or p.otras <> 0 Or p.integrado <> 0
+End Function
+
+Private Function TieneCamposPendientesSIA(ByRef p As per, ByRef o As OtrasCh, ByRef c As EMP_1) As Boolean
+    TieneCamposPendientesSIA = TextoLocal(p.nom) = "" Or TextoLocal(p.ape1) = "" Or TextoLocal(p.ape2) = "" Or TextoLocal(p.RFC) = "" Or TextoLocal(o.curp) = "" Or TextoLocal(c.Direccion) = "" Or _
+        TextoLocal(c.Colonia) = "" Or TextoLocal(c.Ciudad) = "" Or TextoLocal(c.Estado) = "" Or TextoLocal(c.Delegacion) = "" Or TextoLocal(c.Cpostal) = "" Or TextoLocal(c.correo) = ""
+End Function
+
+Private Function FiltroCandidatosSIA(ByVal carpeta As String, ByRef ultimoIDReal As Long) As String
+
+    Dim fp As Integer
+    Dim fo As Integer
+    Dim fc As Integer
+
+    Dim p As per
+    Dim o As OtrasCh
+    Dim c As EMP_1
+
+    Dim otrosVacios As OtrasCh
+    Dim cfdiVacio As EMP_1
+
+    Dim id As Long
+    Dim totalPersonal As Long
+    Dim totalOtros As Long
+    Dim totalCFDI As Long
+
+    Dim pendientes As String
+    Dim filtro As String
+
+    Dim numeroError As Long
+    Dim descripcionError As String
+
+    On Error GoTo ErrorFiltro
+
+    ultimoIDReal = 0
+
+    fp = AbrirLecturaLocal(carpeta & "personal.dno", Len(p))
+    fo = AbrirLecturaLocal(carpeta & "PerOtre.dno", Len(o))
+    fc = AbrirLecturaLocal(carpeta & "Perscfdi.dno", Len(c))
+
+    If fp > 0 Then
+        totalPersonal = LOF(fp) \ Len(p)
+    End If
+
+    If fo > 0 Then
+        totalOtros = LOF(fo) \ Len(o)
+    End If
+
+    If fc > 0 Then
+        totalCFDI = LOF(fc) \ Len(c)
+    End If
+
+    For id = 1 To totalPersonal
+
+        Get #fp, id, p
+
+        LSet o = otrosVacios
+        LSet c = cfdiVacio
+
+        If fo > 0 Then
+            If id <= totalOtros Then
+                Get #fo, id, o
+            End If
+        End If
+
+        If fc > 0 Then
+            If id <= totalCFDI Then
+                Get #fc, id, c
+            End If
+        End If
+
+        'Determinar el ultimo registro realmente utilizado.
+        If ExisteRegistroPersonalSIA(p, o) Then
+            ultimoIDReal = id
+        End If
+
+        'No intentar completar posiciones sin identidad.
+        If Not ExisteIdentidadSIA(p, o) Then
+            GoTo SiguienteEmpleado
+        End If
+
+        'No sincronizar empleados con baja registrada.
+        If TextoLocal(p.fab) <> "" Then
+            GoTo SiguienteEmpleado
+        End If
+
+        'Agregar solamente empleados con campos pendientes.
+        If TieneCamposPendientesSIA(p, o, c) Then
+            If pendientes <> "" Then
+                pendientes = pendientes & ","
+            End If
+            pendientes = pendientes & CStr(id)
+        End If
+
+SiguienteEmpleado:
+    Next id
+
+    'Consultar nuevos IDs posteriores al ultimo registro real.
+    filtro = "(TRY_CONVERT(int, idNomina) > " & CStr(ultimoIDReal)
+
+    'Consultar tambien empleados con informacion pendiente.
+    If pendientes <> "" Then
+        filtro = filtro & " OR TRY_CONVERT(int, idNomina) IN (" & pendientes & ")"
+    End If
+
+    filtro = filtro & ")"
+
+    FiltroCandidatosSIA = filtro
+
+    GoTo Salida
+
+ErrorFiltro:
+    numeroError = Err.Number
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+
+    If fp > 0 Then Close #fp
+    If fo > 0 Then Close #fo
+    If fc > 0 Then Close #fc
+
+    On Error GoTo 0
+
+    If numeroError <> 0 Then
+        Err.Raise numeroError, "FiltroCandidatosSIA", descripcionError
+    End If
+
+End Function

@@ -90,7 +90,7 @@ Private Sub ArAbr_Click()
                carga
                Exit Sub
                     Else
-                    nombrearchivo = ""
+                    nombreArchivo = ""
                     MsgBox "No se elegio archivo ", vbExclamation
             End If
   
@@ -161,10 +161,10 @@ Private Sub ArTrNom_Click()
   Dim Wb As Integer, Wc As Integer
     For Wb = 1 To CxNom.Rows - 1
         If IsNumeric(CxNom.TextMatrix(Wb, 2)) Then
-             For Wc = 1 To Form8.connom1.Rows - 1
-                   If CxNom.TextMatrix(Wb, 0) = Form8.connom1.TextMatrix(Wc, 0) Then
-                       Form8.connom1.TextMatrix(Wc, 2) = CxNom.TextMatrix(Wb, 2)
-                       Form8.connom1.Row = Wc: Form8.connom1.Col = 2
+             For Wc = 1 To Form8.ConNom1.Rows - 1
+                   If CxNom.TextMatrix(Wb, 0) = Form8.ConNom1.TextMatrix(Wc, 0) Then
+                       Form8.ConNom1.TextMatrix(Wc, 2) = CxNom.TextMatrix(Wb, 2)
+                       Form8.ConNom1.Row = Wc: Form8.ConNom1.Col = 2
                        Form8.Text2.Text = CxNom.TextMatrix(Wb, 2)
                        Form8.checar
                    End If
@@ -187,11 +187,17 @@ Private Sub Form_Load()
     CxNom.Col = 2: CxNom.ColWidth(2) = 800: CxNom.CellAlignment = 3: CxNom.Text = "Dias": CxNom.CellFontBold = True
     CxNom.Col = 3: CxNom.ColWidth(3) = 1500: CxNom.CellAlignment = 3: CxNom.Text = "Salario": CxNom.CellFontBold = True
 End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Sub Limpieza()
    Dim WA As Integer, We As Integer
-   For WA = 1 To Form8.connom1.Rows - 1
-      For We = 2 To Form8.connom1.Cols - 1
-           Form8.connom1.TextMatrix(WA, We) = ""
+   For WA = 1 To Form8.ConNom1.Rows - 1
+      For We = 2 To Form8.ConNom1.Cols - 1
+           Form8.ConNom1.TextMatrix(WA, We) = ""
       Next We
    Next WA
 End Sub

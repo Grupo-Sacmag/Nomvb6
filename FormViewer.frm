@@ -246,7 +246,7 @@ Private mDirectorioObrasAnterior As String
 Private Sub CmdLimpiarFiltro_Click()
 
     Dim i As Long
-    Dim ultimaFila As Long
+    Dim UltimaFila As Long
 
     If cargandoNomina Then Exit Sub
 
@@ -255,15 +255,15 @@ Private Sub CmdLimpiarFiltro_Click()
 
     If ConNom1.Rows <= 1 Then Exit Sub
 
-    ultimaFila = limite
+    UltimaFila = limite
 
-    If ultimaFila > ConNom1.Rows - 2 Then
-        ultimaFila = ConNom1.Rows - 2
+    If UltimaFila > ConNom1.Rows - 2 Then
+        UltimaFila = ConNom1.Rows - 2
     End If
 
-    If ultimaFila >= 1 Then
+    If UltimaFila >= 1 Then
 
-        For i = FILA_INICIO_DATOS To ultimaFila
+        For i = FILA_INICIO_DATOS To UltimaFila
 
             If Trim$(ConNom1.TextMatrix(i, COL_NOMBRE)) <> "" Then
 
@@ -315,6 +315,11 @@ Private Sub Form_Load()
 
     cargandoNomina = False
 
+End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
 End Sub
 
 Public Sub LoadPayroll(ByVal fName As String)
@@ -1330,108 +1335,153 @@ ErrorExcel:
 End Sub
 
 Private Sub mnuIDAsc_Click()
-
-    Dim filaActual As Long
-    Dim colActual As Long
-
-    If limite <= 1 Then Exit Sub
-
-    filaActual = ConNom1.Row
-    colActual = ConNom1.Col
-
-    ConNom1.Redraw = False
-
-    ConNom1.Row = FILA_INICIO_DATOS
-    ConNom1.RowSel = limite
-
-    ConNom1.Col = COL_ID
-    ConNom1.ColSel = COL_ID
-
-    ' 3 = Numeric Ascending
-    ConNom1.Sort = 3
-
-    ConNom1.Row = filaActual
-    ConNom1.Col = colActual
-
-    ConNom1.Redraw = True
+    OrdenarEmpleadosVisor COL_ID, True
 End Sub
 
 Private Sub mnuIDDesc_Click()
-    Dim filaActual As Long
-    Dim colActual As Long
-
-    If limite <= 1 Then Exit Sub
-
-    filaActual = ConNom1.Row
-    colActual = ConNom1.Col
-
-    ConNom1.Redraw = False
-
-    ConNom1.Row = FILA_INICIO_DATOS
-    ConNom1.RowSel = limite
-
-    ConNom1.Col = COL_ID
-    ConNom1.ColSel = COL_ID
-
-    ' 4 = Numeric Descending
-    ConNom1.Sort = 4
-
-    ConNom1.Row = filaActual
-    ConNom1.Col = colActual
-
-    ConNom1.Redraw = True
+    OrdenarEmpleadosVisor COL_ID, False
 End Sub
 
 Private Sub mnuNombreAsc_Click()
-    Dim filaActual As Long
-    Dim colActual As Long
-
-    If limite <= 1 Then Exit Sub
-
-    filaActual = ConNom1.Row
-    colActual = ConNom1.Col
-
-    ConNom1.Redraw = False
-
-    ConNom1.Row = FILA_INICIO_DATOS
-    ConNom1.RowSel = limite
-
-    ConNom1.Col = COL_NOMBRE
-    ConNom1.ColSel = COL_NOMBRE
-
-    ' 5 = String Ascending
-    ConNom1.Sort = 5
-
-    ConNom1.Row = filaActual
-    ConNom1.Col = colActual
-
-    ConNom1.Redraw = True
+    OrdenarEmpleadosVisor COL_NOMBRE, True
 End Sub
 
 Private Sub mnuNombreDesc_Click()
-    Dim filaActual As Long
-    Dim colActual As Long
+    OrdenarEmpleadosVisor COL_NOMBRE, False
+End Sub
 
+Private Sub OrdenarEmpleadosVisor(ByVal columnaOrden As Long, ByVal ascendente As Boolean)
+    Dim Datos() As String
+    Dim ids() As Long
+    Dim orden() As Long
+
+    Dim fila As Long
+    Dim columna As Long
+
+    Dim i As Long
+    Dim j As Long
+    Dim salto As Long
+    Dim temporal As Long
+    Dim comparacion As Long
+
+    Dim filaActual As Long
+    Dim columnaActual As Long
+    Dim nuevaFila As Long
+
+    Dim id As Long
+    Dim aplicando As Boolean
+    Dim descripcionError As String
+
+    On Error GoTo ErrorOrdenamiento
+
+    If Not CargaCorrecta Then Exit Sub
+    If cargandoNomina Then Exit Sub
+    If mProcesandoSalida Then Exit Sub
     If limite <= 1 Then Exit Sub
 
+    'Verificar estructura del visor.
+    If ConNom1.Rows <> limite + 2 Then
+        Err.Raise vbObjectError + 945, , "La estructura de la nomina no es valida."
+    End If
+
     filaActual = ConNom1.Row
-    colActual = ConNom1.Col
+    columnaActual = ConNom1.Col
+
+    If filaActual < 1 Or filaActual > limite Then
+        filaActual = 1
+    End If
+
+    nuevaFila = 1
+
+    'Reservar memoria exclusivamente para empleados.
+    ReDim Datos(1 To limite, 0 To ConNom1.Cols - 1)
+    ReDim ids(1 To limite)
+    ReDim orden(1 To limite)
+
+    'Conservar todas las columnas de cada empleado.
+    For fila = 1 To limite
+        If Not IdRegistroValido(ConNom1.TextMatrix(fila, COL_ID), id) Then
+            Err.Raise vbObjectError + 946, , "Identificador invalido en la fila " & fila
+        End If
+
+        ids(fila) = id
+        orden(fila) = fila
+
+        For columna = 0 To ConNom1.Cols - 1
+            Datos(fila, columna) = ConNom1.TextMatrix(fila, columna)
+        Next columna
+    Next fila
+
+    'Ordenar las referencias de empleados en memoria.
+    salto = limite \ 2
+
+    Do While salto > 0
+        For i = salto + 1 To limite
+            temporal = orden(i)
+            j = i
+            Do While j > salto
+                If columnaOrden = COL_ID Then
+                    comparacion = Sgn(ids(orden(j - salto)) - ids(temporal))
+                Else
+                    comparacion = StrComp(TextoLocal(Datos(orden(j - salto), COL_NOMBRE)), TextoLocal(Datos(temporal, COL_NOMBRE)), vbTextCompare)
+
+                    'Si coinciden los nombres, ordenar por ID.
+                    If comparacion = 0 Then
+                        comparacion = Sgn(ids(orden(j - salto)) - ids(temporal))
+                    End If
+                End If
+                If Not ascendente Then
+                    comparacion = -comparacion
+                End If
+                If comparacion <= 0 Then Exit Do
+                orden(j) = orden(j - salto)
+                j = j - salto
+            Loop
+            orden(j) = temporal
+        Next i
+        salto = salto \ 2
+    Loop
 
     ConNom1.Redraw = False
+    aplicando = True
 
-    ConNom1.Row = FILA_INICIO_DATOS
-    ConNom1.RowSel = limite
+    'Actualizar exclusivamente las filas de empleados.
+    For fila = 1 To limite
+        For columna = 0 To ConNom1.Cols - 1
+            ConNom1.TextMatrix(fila, columna) = Datos(orden(fila), columna)
+        Next columna
 
-    ConNom1.Col = COL_NOMBRE
-    ConNom1.ColSel = COL_NOMBRE
+        'Conservar la seleccion del empleado original.
+        If orden(fila) = filaActual Then
+            nuevaFila = fila
+        End If
 
-    ' 6 = String Descending
-    ConNom1.Sort = 6
+    Next fila
 
-    ConNom1.Row = filaActual
-    ConNom1.Col = colActual
+    'Restablecer el filtro de busqueda, si existe.
+    TxtBuscar_Change
 
+    'La fila de sumas siempre permanece visible.
+    ConNom1.RowHeight(limite + 1) = -1
+    ConNom1.Row = nuevaFila
+    ConNom1.RowSel = nuevaFila
+    ConNom1.Col = columnaActual
+    ConNom1.ColSel = columnaActual
     ConNom1.Redraw = True
+
+    Exit Sub
+
+ErrorOrdenamiento:
+    descripcionError = Err.Description
+    On Error Resume Next
+    ConNom1.Redraw = True
+    On Error GoTo 0
+    If aplicando Then
+        MsgBox "No fue posible ordenar la nomina." & vbCrLf & descripcionError & vbCrLf & "Vuelva a abrir la nomina.", vbExclamation, "Ordenar nomina"
+        Unload Me
+    Else
+        MsgBox "No fue posible ordenar la nomina." & vbCrLf & descripcionError, vbExclamation, "Ordenar nomina"
+    End If
 End Sub
 
 Private Sub TxtBuscar_Change()
@@ -1439,7 +1489,7 @@ Private Sub TxtBuscar_Change()
     Dim i As Long
     Dim filtro As String
     Dim nombre As String
-    Dim ultimaFila As Long
+    Dim UltimaFila As Long
 
     'No filtrar mientras se est� cargando otra n�mina
     If cargandoNomina Then Exit Sub
@@ -1451,15 +1501,15 @@ Private Sub TxtBuscar_Change()
     textoFiltro = filtro
 
     'Nunca permitir recorrer m�s filas de las que existen
-    ultimaFila = limite
+    UltimaFila = limite
 
-    If ultimaFila > ConNom1.Rows - 2 Then
-        ultimaFila = ConNom1.Rows - 2
+    If UltimaFila > ConNom1.Rows - 2 Then
+        UltimaFila = ConNom1.Rows - 2
     End If
 
-    If ultimaFila < 1 Then Exit Sub
+    If UltimaFila < 1 Then Exit Sub
 
-    For i = FILA_INICIO_DATOS To ultimaFila
+    For i = FILA_INICIO_DATOS To UltimaFila
 
         nombre = Trim$(ConNom1.TextMatrix(i, COL_NOMBRE))
 
@@ -1528,8 +1578,8 @@ End Sub
 
 Private Function PrepararPeriodoSalida(ByVal accion As String, ByRef fechaPago As Date, ByRef mesPeriodo As Integer, ByRef quincenaPeriodo As Integer, ByRef anioPeriodo As Integer, ByRef tituloNomina As String) As Boolean
 
-    Dim datos As ControlFechaNomina
-    Dim estado As Integer
+    Dim Datos As ControlFechaNomina
+    Dim Estado As Integer
     Dim fso As Object
     Dim nombre As String
     Dim fechaTexto As String
@@ -1542,7 +1592,7 @@ Private Function PrepararPeriodoSalida(ByVal accion As String, ByRef fechaPago A
     Set fso = CreateObject("Scripting.FileSystemObject")
 
     nombre = UCase$(fso.GetBaseName(mRutaNominaVista))
-    estado = LeerControlNomina(mRutaNominaVista, datos)
+    Estado = LeerControlNomina(mRutaNominaVista, Datos)
 
     If EsNombreNominaNormal(mRutaNominaVista) Then
         For i = 1 To 12
@@ -1561,17 +1611,17 @@ Private Function PrepararPeriodoSalida(ByVal accion As String, ByRef fechaPago A
         tituloNomina = "Nomina de la " & quincenaPeriodo & "a. quincena de " & Trim$(mm(mesPeriodo)) & " de " & anioPeriodo
     Else
         tituloNomina = nombre
-        If estado = 1 Then
-            anioPeriodo = datos.Anio
-            mesPeriodo = datos.Mes
-            quincenaPeriodo = datos.Quincena
+        If Estado = 1 Then
+            anioPeriodo = Datos.anio
+            mesPeriodo = Datos.Mes
+            quincenaPeriodo = Datos.Quincena
         End If
     End If
-    If estado = 1 Then
-        If Trim$(datos.titulo) <> "" Then
-            tituloNomina = Trim$(datos.titulo)
+    If Estado = 1 Then
+        If Trim$(Datos.titulo) <> "" Then
+            tituloNomina = Trim$(Datos.titulo)
         End If
-        fechaPropuesta = Trim$(datos.fechaPago)
+        fechaPropuesta = Trim$(Datos.fechaPago)
     End If
 
     requiereFecha = (accion = "BANAMEX" Or accion = "CFDI" Or accion = "RECIBOS" Or accion = "RECIBOS_IND" Or accion = "CHEQUES" Or accion = "CHEQUES_IND")
@@ -1768,7 +1818,7 @@ Private Sub CargarMenuObrasVisor()
 
     Dim datosObra As ob
     Dim obrasEncontradas As Object
-    Dim clave As String
+    Dim Clave As String
 
     On Error GoTo Salida
 
@@ -1790,15 +1840,15 @@ Private Sub CargarMenuObrasVisor()
                    datosObra.O_1 < 9000 And _
                    datosObra.O_2 = 0 And _
                    datosObra.por_1 = 100 Then
-                    clave = CStr(datosObra.O_1)
+                    Clave = CStr(datosObra.O_1)
 
-                    If Not obrasEncontradas.Exists(clave) Then
-                        obrasEncontradas.Add clave, True
+                    If Not obrasEncontradas.Exists(Clave) Then
+                        obrasEncontradas.Add Clave, True
                         indice = indice + 1
 
                         Load mnuObraVisor(indice)
 
-                        mnuObraVisor(indice).Caption = clave
+                        mnuObraVisor(indice).Caption = Clave
                         mnuObraVisor(indice).Visible = True
                     End If
                 End If

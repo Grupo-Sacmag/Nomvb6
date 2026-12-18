@@ -34,6 +34,11 @@ Combo1.AddItem "Eclipse"
 
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub Combo1_Click()
     seleccion Combo1.Text
 End Sub

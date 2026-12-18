@@ -199,6 +199,11 @@ Private Sub Form_Load()
      CapOb1_EnterCell
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Sub Col_Def()
   CapOb1.Row = 0
   CapOb1.Col = 0: CapOb1.ColWidth(0) = 800: CapOb1.CellAlignment = 4: CapOb1.Text = "No."

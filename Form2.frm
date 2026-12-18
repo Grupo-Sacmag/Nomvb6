@@ -460,6 +460,11 @@ Public Sub Form_Load()
 
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub Text1_Change()
     If mCargandoFicha Then Exit Sub
 
@@ -848,17 +853,17 @@ Public Function cargarEmpleado(ByVal id As Long) As Boolean
 
     Text16.Text = CStr(id)
 
-    Text1.Text = Trim$(p.fal)
-    Text2.Text = Trim$(p.fab)
-
-    Text3.Text = Trim$(p.RFC)
-    Text4.Text = Trim$(o.curp)
-
-    Text5.Text = Trim$(p.nom)
-    Text6.Text = Trim$(p.ape1)
-    Text7.Text = Trim$(p.ape2)
-
-    Text8.Text = Replace(Trim$(p.imss), "-", "")
+    Text1.Text = TextoFicha(p.fal)
+    Text2.Text = TextoFicha(p.fab)
+    
+    Text3.Text = TextoFicha(p.RFC)
+    Text4.Text = TextoFicha(o.curp)
+    
+    Text5.Text = TextoFicha(p.nom)
+    Text6.Text = TextoFicha(p.ape1)
+    Text7.Text = TextoFicha(p.ape2)
+    
+    Text8.Text = Replace(TextoFicha(p.imss), "-", "")
 
     Text9.Text = CStr(p.ingr)
     Text10.Text = CStr(p.viat)

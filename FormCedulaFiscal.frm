@@ -778,6 +778,11 @@ Private Sub Form_Load()
     End If
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub Text1_KeyPress(KeyAscii As Integer)
     If mModoLocal Then Exit Sub
     If KeyAscii = 13 Then

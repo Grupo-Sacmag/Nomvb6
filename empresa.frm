@@ -251,6 +251,11 @@ Private Sub Form_Load()
     End If
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub Text3_KeyPress(KeyAscii As Integer)
   If KeyAscii = 13 Then
         mientras = Text3.Text

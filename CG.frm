@@ -307,6 +307,12 @@ Private Sub Form_Load()
     Apl1_LeaveCell
     Apl1_EnterCell
 End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Sub negritas()
   For i = 0 To Apl1.Cols - 1
       Apl1.Row = 0

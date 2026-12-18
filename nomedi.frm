@@ -72,8 +72,8 @@ Begin VB.Form Form4
             Caption         =   "&Numericamente"
          End
       End
-      Begin VB.Menu saldosSIA 
-         Caption         =   "Actualizar SIA"
+      Begin VB.Menu SincronizarSIA 
+         Caption         =   "Sincronizar SIA"
       End
       Begin VB.Menu ArSep1 
          Caption         =   "-"
@@ -354,7 +354,7 @@ On Error GoTo ErrHandler
     file2 = FreeFile
     Open dbFile For Random As #file2 Len = Len(personal)
     
-    ' 3. Procesar filas de la cuadrícula
+    ' 3. Procesar filas de la cuadricula
     For i = 1 To ListPer.Rows - 1
         If IsNumeric(ListPer.TextMatrix(i, 0)) Then
             idEmp = Val(ListPer.TextMatrix(i, 0))
@@ -367,7 +367,9 @@ On Error GoTo ErrHandler
                 
                 cSdi = (personal.ingr + personal.viat + personal.otras) * dFacto
                 If empresa.sm > 0 Then
-                    If cSdi > (empresa.sm * 25) Then cSdi = (empresa.sm * 25)
+                    If cSdi > (empresa.sm * 25) Then
+                        cSdi = (empresa.sm * 25)
+                    End If
                 End If
                 
                 personal.integrado = cSdi
@@ -552,6 +554,11 @@ Private Sub Form_Load()
     CargarListaPersonal False, False
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub CargarListaPersonal(ByVal sinFiltro As Boolean, ByVal sincronizar As Boolean)
 
     Dim fp As Integer
@@ -582,8 +589,8 @@ Private Sub CargarListaPersonal(ByVal sinFiltro As Boolean, ByVal sincronizar As
 
     z2$ = "#,###,##0.0000"
 
-    saldosSIA.Visible = Not EsEmpresaLocal(emp)
-    saldosSIA.Caption = "Sincronizar SIA"
+    SincronizarSIA.Visible = Not EsEmpresaLocal(emp)
+    SincronizarSIA.Caption = "Sincronizar SIA"
 
     If EsEmpresaLocal(emp) Then
         Me.Caption = "Edicion de personal - Modo local"
@@ -873,18 +880,19 @@ Private Sub listper_RowColChange()
     TexEdicion.Text = ListPer.Text
 End Sub
 
-Private Sub saldosSIA_Click()
+Private Sub SincronizarSIA_Click()
 
     If EsEmpresaLocal(emp) Then Exit Sub
 
     Me.Caption = "Sincronizando personal con SIA..."
     Me.Refresh
 
-    If SincronizarPersonalSIA(False) Then
+    If SincronizarPersonalSIA() Then
         CargarListaPersonal mSinFiltro, False
-    Else
-        Me.Caption = "Edicion de personal - " & EmpresaSIA(emp)
     End If
+
+    Me.Caption = "Edicion de personal - " & EmpresaSIA(emp)
+
 End Sub
 
 Private Sub sinFiltroCarga_Click()

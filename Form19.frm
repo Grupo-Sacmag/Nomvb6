@@ -34,7 +34,7 @@ Begin VB.Form Form19
          Width           =   2535
       End
       Begin VB.Label Label7 
-         Caption         =   "14/12/2026"
+         Caption         =   "18/12/2026"
          BeginProperty Font 
             Name            =   "Ebrima"
             Size            =   12
@@ -162,4 +162,9 @@ Attribute VB_Exposed = False
 ' comentario
 Private Sub Label7_Click()
 
+End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
 End Sub

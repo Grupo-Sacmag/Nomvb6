@@ -281,6 +281,11 @@ If EM > 0 Then
      ConNom1.Appearance = flex3D
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub ConNom1_EnterCell()
     If ConNom1.Col > 0 And ConNom1.Row > 0 Then
         ConNom1.CellBackColor = &H80FF80

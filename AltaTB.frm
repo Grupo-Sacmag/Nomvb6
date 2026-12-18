@@ -51,4 +51,9 @@ Rem Open "bnxcla.dno" For Random As 12 Len = Len(Clbnx)
    Next
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 ' comentario

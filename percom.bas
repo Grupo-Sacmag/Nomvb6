@@ -12,7 +12,7 @@ Type per
     nom As String * 20
     ape1 As String * 20
     ape2 As String * 20
-    rfc As String * 18
+    RFC As String * 18
     imss As String * 18
     fal As String * 12
     fab As String * 12
@@ -1372,7 +1372,7 @@ Public Function CantidadRegistrosLocal(ByVal Archivo As String, ByVal tamRegistr
     CantidadRegistrosLocal = FileLen(Archivo) \ tamRegistro
 End Function
 
-Public Function SincronizarPersonalSIA(ByVal datosFiscales As Boolean) As Boolean
+Public Function SincronizarPersonalSIA() As Boolean
     Static sincronizando As Boolean
 
     Dim nuevos As Long
@@ -1394,7 +1394,10 @@ Public Function SincronizarPersonalSIA(ByVal datosFiscales As Boolean) As Boolea
     empresaSAT = EmpresaSIA(emp)
 
     If empresaSAT = "" Then Exit Function
-    If Not RutaSincronizacionValida() Then Exit Function
+    If Not RutaSincronizacionValida() Then
+        MsgBox "El directorio actual no corresponde a la empresa seleccionada.", vbExclamation, "Sincronizar SIA"
+        Exit Function
+    End If
 
     On Error GoTo ErrorSIA
 
@@ -1427,8 +1430,12 @@ Salida:
     LSet Otros_Rgtros = otrosAnteriores
     LSet Empleado_1 = cfdiAnterior
 
+    'Cerrar la conexion una vez terminada la consulta.
+    If con.State <> adStateClosed Then
+        con.Close
+    End If
+    
     Screen.MousePointer = vbDefault
-
     sincronizando = False
 
     On Error GoTo 0
@@ -1439,7 +1446,7 @@ Salida:
         MsgBox mensaje, vbInformation, "SIA"
     End If
 End Function
-Public Function RegistroCoincideSIA(ByVal id As Long, ByVal rfc As String, ByVal curp As String) As Boolean
+Public Function RegistroCoincideSIA(ByVal id As Long, ByVal RFC As String, ByVal curp As String) As Boolean
     Dim fp As Integer
     Dim fo As Integer
 
@@ -1466,7 +1473,7 @@ Public Function RegistroCoincideSIA(ByVal id As Long, ByVal rfc As String, ByVal
         End If
     End If
 
-    RegistroCoincideSIA = IdentidadPersonalCoincide(p.rfc, o.curp, rfc, curp)
+    RegistroCoincideSIA = IdentidadPersonalCoincide(p.RFC, o.curp, RFC, curp)
 
 Salida:
     On Error Resume Next
@@ -1752,7 +1759,7 @@ Private Function ValorCampoFicha(ByVal campo As Integer, ByRef p As per, ByRef o
         Case 2
             ValorCampoFicha = TextoFicha(p.fab)
         Case 3
-            ValorCampoFicha = TextoFicha(p.rfc)
+            ValorCampoFicha = TextoFicha(p.RFC)
         Case 4
             ValorCampoFicha = TextoFicha(o.curp)
         Case 5
@@ -2015,7 +2022,7 @@ Public Sub GuardarCamposPersonal(ByVal id As Long, ByRef originales() As String,
         For registro = 1 To totalPersonal
             If registro <> id Then
                 Get #fp, registro, pRevision
-                If StrComp(TextoFicha(pRevision.rfc), nuevos(3), vbTextCompare) = 0 Then
+                If StrComp(TextoFicha(pRevision.RFC), nuevos(3), vbTextCompare) = 0 Then
                     Err.Raise vbObjectError + 973, , "El RFC pertenece a otro empleado."
                 End If
             End If
@@ -2049,8 +2056,8 @@ Public Sub GuardarCamposPersonal(ByVal id As Long, ByRef originales() As String,
                     If Len(valor) > Len(p.fab) Then GoTo LongitudError
                     p.fab = valor
                 Case 3
-                    If Len(valor) > Len(p.rfc) Then GoTo LongitudError
-                    p.rfc = valor
+                    If Len(valor) > Len(p.RFC) Then GoTo LongitudError
+                    p.RFC = valor
                 Case 4
                     If Len(valor) > Len(o.curp) Then GoTo LongitudError
                     o.curp = valor
@@ -2178,24 +2185,75 @@ Autorizada:
 
 End Function
 
-Public Function CalcularSDIPersonal(ByVal fechaAlta As String, ByVal sueldo As Currency, ByVal ofDiarios As Currency, ByVal otrosDiarios As Currency) As Currency
+Private Function ObtenerUMASDIPersonal() As Currency
+    Dim canal As Integer
+    Dim datosEmpresa As empre
+    Dim registros As Long
 
+    Dim numeroError As Long
+    Dim descripcionError As String
+
+    On Error GoTo ErrorLectura
+
+    'Utilizar la UMA de la empresa activa.
+    If empresa.sm > 0 Then
+        ObtenerUMASDIPersonal = empresa.sm
+        Exit Function
+    End If
+
+    'Si no esta disponible en memoria, recuperarla directamente desde el archivo local.
+    canal = AbrirLecturaLocal("empresa.dno", Len(datosEmpresa))
+
+    If canal > 0 Then
+        registros = LOF(canal) \ Len(datosEmpresa)
+        If registros > 0 Then
+            Get #canal, registros, datosEmpresa
+            If StrComp(TextoFicha(datosEmpresa.name), TextoFicha(emp), vbBinaryCompare) = 0 Then
+                ObtenerUMASDIPersonal = datosEmpresa.sm
+            End If
+        End If
+    End If
+    GoTo Salida
+
+ErrorLectura:
+    numeroError = Err.Number
+    descripcionError = Err.Description
+
+Salida:
+    On Error Resume Next
+    If canal > 0 Then Close #canal
+    On Error GoTo 0
+    If numeroError <> 0 Then
+        Err.Raise numeroError, "ObtenerUMASDIPersonal", descripcionError
+    End If
+End Function
+
+Public Function CalcularSDIPersonal(ByVal fechaAlta As String, ByVal sueldo As Currency, ByVal ofDiarios As Currency, ByVal otrosDiarios As Currency) As Currency
     Dim antiguedad As Integer
     Dim facto As Double
     Dim totalIngr As Currency
     Dim resultado As Currency
+    Dim umaCalculo As Currency
 
+    'Conservar el calculo existente.
     antiguedad = CalcularAntiguedad(fechaAlta, False)
     facto = 0
     totalIngr = sueldo + ofDiarios + otrosDiarios
     factor antiguedad, facto
     resultado = CCur(totalIngr * facto)
 
-    If resultado > (25 * empresa.sm) Then
-        resultado = 25 * empresa.sm
+    'Una cantidad sin ingresos puede permanecer en cero.
+    If resultado > 0 Then
+        umaCalculo = ObtenerUMASDIPersonal()
+        If umaCalculo <= 0 Then
+            Err.Raise vbObjectError + 995, , "No se encontro una UMA valida en los datos de la empresa."
+        End If
+
+        'Conservar el tope originalmente establecido.
+        If resultado > (25 * umaCalculo) Then
+            resultado = 25 * umaCalculo
+        End If
     End If
-
     CalcularSDIPersonal = resultado
-
 End Function
 

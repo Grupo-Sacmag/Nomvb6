@@ -303,6 +303,7 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
 Private NavegandoDirectorio As Boolean
+Private mAbriendoNominaFile1 As Boolean
 
 Private Sub capturarCédulaFiscal_Click()
     If EsEmpresaLocal(emp) Then Exit Sub
@@ -312,6 +313,11 @@ End Sub
 Private Sub configNom_Click()
     Rem nominaConfiguracion.Show
     EstadisticasPersonal.Show
+End Sub
+
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
 End Sub
 
 Private Sub Form_Load()
@@ -356,6 +362,7 @@ ManejoError:
     GoTo inicio
 
 Sale:
+    ActivarRuedaNomina
     Exit Sub
 
 End Sub
@@ -561,23 +568,71 @@ Private Sub Emp_dat_Click(Index As Integer)
     Form3.Show
 End Sub
 
-
 Private Sub empcom_Click()
     Load Repre
     Repre.Show 1
 End Sub
 
+Private Sub File1_Click()
+    'Un solo clic selecciona la nomina.
+    'No abrir ni modificar archivos.
+End Sub
+
+Private Sub File1_DblClick()
+    AbrirNominaSeleccionadaFile1
+End Sub
+
 Private Sub File1_KeyPress(KeyAscii As Integer)
+    If KeyAscii = vbKeyReturn Then
+        KeyAscii = 0
+        AbrirNominaSeleccionadaFile1
+    End If
+End Sub
+
+Private Sub AbrirNominaSeleccionadaFile1()
     Dim archivoDirectorio As String
     Dim rutaCompleta As String
+
     Dim fso As Object
-    If KeyAscii <> 13 Then Exit Sub
-    KeyAscii = 0
+    Dim descripcionError As String
+
+    On Error GoTo ErrorAbrir
+
+    If mAbriendoNominaFile1 Then Exit Sub
+    If NavegandoDirectorio Then Exit Sub
+
+    'Comprobar que existe una seleccion.
+    If File1.ListIndex < 0 Then Exit Sub
+
     archivoDirectorio = Trim$(File1.FileName)
+
     If archivoDirectorio = "" Then Exit Sub
     Set fso = CreateObject("Scripting.FileSystemObject")
+
     rutaCompleta = fso.BuildPath(File1.Path, archivoDirectorio)
+
+    'Abrir exclusivamente archivos NOM.
+    If StrComp(fso.GetExtensionName(rutaCompleta), "NOM", vbTextCompare) <> 0 Then
+        Exit Sub
+    End If
+    If Not fso.FileExists(rutaCompleta) Then
+        MsgBox "La nomina seleccionada ya no existe.", vbExclamation, "Abrir nomina"
+        File1.Refresh
+        Exit Sub
+    End If
+
+    mAbriendoNominaFile1 = True
     AbrirNominaEnVisor rutaCompleta
+
+Salida:
+    mAbriendoNominaFile1 = False
+    Set fso = Nothing
+    Exit Sub
+
+ErrorAbrir:
+    descripcionError = Err.Description
+    MsgBox "No fue posible abrir la nomina." & vbCrLf & descripcionError, vbExclamation, "Abrir nomina"
+    Resume Salida
 End Sub
 
 Public Sub AbrirNominaEnVisor(ByVal rutaCompleta As String)
@@ -653,7 +708,9 @@ Private Sub NomAcu_Click(Index As Integer)
 End Sub
 
 Private Sub Form_Unload(Cancel As Integer)
-    Close: End
+    DesactivarRuedaNomina
+    Close
+    End
 End Sub
 
 Private Sub nomcap_Click(Index As Integer)
@@ -692,8 +749,11 @@ Private Sub perimpr_Click(Index As Integer)
 End Sub
 
 Private Sub persal_Click(Index As Integer)
-Unload Form1
-Close: End
+    DesactivarRuedaNomina
+    Unload Form1
+
+    Close
+    End
 End Sub
 
 Private Sub tarancre_Click(Index As Integer)

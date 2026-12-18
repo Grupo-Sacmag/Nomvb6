@@ -287,6 +287,11 @@ Private Sub Form_Load()
   recuperar
 End Sub
 
+Private Sub Form_Activate()
+    Static hVentanaConfigurada As Long
+    ConfigurarVentanaTareas Me.hWnd, hVentanaConfigurada
+End Sub
+
 Private Sub Form_Unload(Cancel As Integer)
    
    Unload Repre
